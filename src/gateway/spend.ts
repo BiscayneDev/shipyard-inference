@@ -71,7 +71,7 @@ export interface SpendTracker {
   keyWindowInfo?(
     key: string,
     cap: { ceilingUsd: number; windowMs: number },
-  ): { spent: number; resetsAt: number }
+  ): { spent: number; resetsAt?: number }
   /** Reset `key`'s window bucket (operator override / new budget period). */
   resetKeyWindow?(key: string): void
   /**
@@ -256,7 +256,7 @@ export class MemorySpendTracker implements SpendTracker {
   keyWindowInfo(
     key: string,
     cap: { ceilingUsd: number; windowMs: number },
-  ): { spent: number; resetsAt: number } {
+  ): { spent: number; resetsAt?: number } {
     const b = this.keyBucket(key, cap)
     return { spent: b.amount, resetsAt: b.windowStart + cap.windowMs }
   }
