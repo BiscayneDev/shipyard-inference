@@ -64,3 +64,13 @@ test('page ships no pre-rendered usage rows and renders purely per request', asy
   const html2 = await dashboardHtml('/dashboard/')
   assert.equal(html, html2, 'per-request function renders deterministically without seeded data')
 })
+
+test('usageRows: surface labels are HTML-escaped (defense in depth — enum bound holds upstream)', async () => {
+  const html = await dashboardHtml('/dashboard/')
+  const usageRows = usageRowsFn(html)
+  const out = usageRows([
+    { surface: 'agent<script>', requests: 3, inputTokens: 10, outputTokens: 20, spentUsd: 1.5, deltaPct: 5, direction: 'up' },
+  ]) as string
+  assert.ok(out.includes('<b>agent&lt;script&gt;</b>'), 'surface label rendered escaped')
+  assert.ok(!out.includes('<script>'), 'raw markup never survives the builder')
+})

@@ -10,17 +10,20 @@ import assert from 'node:assert/strict'
 process.env.SHIPYARD_API_KEYS = 'sk-playground-test'
 process.env.SHIPYARD_OPERATOR_TOKEN = 'op-playground-test'
 const { default: app } = await import('../app.ts')
-const { MAX_PLAYGROUND_MODELS, pickModels, emptyPlaygroundCard, applyFrame } = await import(
-  '../examples/chat-portal/public/src/playground-core.js'
-)
+const { MAX_PLAYGROUND_MODELS, pickModels, emptyPlaygroundCard, applyFrame, applySseChunk, runModelStream } =
+  await import('../examples/chat-portal/public/src/playground-core.js')
 
 test('GET /playground serves 200 with operatorTokens set and no bearer (app-level route)', async () => {
   const res = await app.request('/playground')
   assert.equal(res.status, 200, 'app-level registration must win over the operator catch-all')
   const html = await res.text()
   assert.ok(html.includes('id="prompt"'), 'prompt input present')
-  assert.ok(html.includes('/v1/chat/completions'), 'runs through the real (billed) gateway endpoint')
+  assert.ok(html.includes('runModelStream'), 'page drives the shared transport (one real, billed call per card)')
   assert.ok(html.includes('/playground-core.js'), 'client logic loads the shared playground core module')
+  // The endpoint lives in the shared core now, which the page really serves.
+  const core = await app.request('/playground-core.js')
+  assert.equal(core.status, 200)
+  assert.ok((await core.text()).includes('/v1/chat/completions'), 'runs through the real (billed) gateway endpoint')
   // Model options come from the routed candidates at request time — never
   // hardcoded. With no provider keys configured the demo candidates answer.
   assert.ok(html.includes('shipyard-economy'), 'routed-candidate model rendered as an option')
@@ -94,4 +97,72 @@ test('playground cards surface ttftMs, tokens, and costUsd from the receipt fram
   // Non-OpenAI shapes are never consumed — SSE telemetry rides valid shapes only.
   assert.equal(applyFrame(card, JSON.parse('{"x_shipyard":{"costUsd":0}}')).costUsd, 0.000741, 'bare x_shipyard frame ignored')
   assert.equal(applyFrame(null as never, {} as never), null, 'null card/state is a no-op, never a throw')
+})
+
+test('applySseChunk: assembles frames incrementally across partial chunks', () => {
+  const payload = JSON.stringify({ choices: [{ index: 0, delta: { content: 'Hello' } }] })
+  let card = emptyPlaygroundCard()
+  let buf = ''
+  const feed = (text: string) => {
+    ;({ card, buf } = applySseChunk(card, buf, text))
+  }
+  // One frame split across two read()s (byte boundary, not frame boundary).
+  feed('data: ' + payload.slice(0, 30))
+  assert.equal(card.text, '', 'half a frame must not render early')
+  feed(payload.slice(30) + '\n\n')
+  assert.equal(buf, '', 'the separator is consumed by the parser')
+  assert.equal(card.text, 'Hello')
+})
+
+test('applySseChunk: flush applies a final frame the stream never terminated with a blank line', () => {
+  const tail = JSON.stringify({ choices: [{ index: 0, delta: { content: ' tail' } }] })
+  // A truncating upstream ends mid-stream: the last frame never got its \n\n.
+  const { card, buf } = applySseChunk(emptyPlaygroundCard(), '', 'data: ' + tail, true)
+  assert.equal(card.text, ' tail', 'flush on reader.done applies the unterminated tail frame')
+  assert.equal(buf, '', 'flush clears the buffer')
+  // Without the flush the tail must NOT be applied early — that's the bug locked out here.
+  const pending = applySseChunk(emptyPlaygroundCard(), '', 'data: ' + tail, false)
+  assert.equal(pending.card.text, '', 'no flush: unterminated text stays pending')
+  assert.equal(pending.buf, 'data: ' + tail)
+})
+
+/** A stub Response-like: yields the given byte chunks in order, then `end`. */
+function stubStream(chunks: string[], end: unknown): Response {
+  const enc = (s: string) => new TextEncoder().encode(s)
+  let i = 0
+  const body = {
+    getReader: () => ({
+      read: async () => {
+        if (i < chunks.length) return { value: enc(chunks[i++]), done: false }
+        if (end === 'done') return { value: undefined, done: true }
+        throw end
+      },
+    }),
+  }
+  return { status: 200, ok: true, body } as unknown as Response
+}
+
+test('runModelStream: a final unterminated frame is flushed when the stream ends', async () => {
+  const frame = (text: string) => 'data: ' + JSON.stringify({ choices: [{ index: 0, delta: { content: text } }] }) + '\n'
+  // reader.done arrives while the tail frame is still pending (no closing \n\n).
+  const res = await runModelStream({
+    model: 'shipyard-standard',
+    prompt: 'hi',
+    fetchFn: async () => stubStream([frame('forward '), frame('tail without blank line')], 'done'),
+  })
+  assert.equal(res.status, 'ok')
+  assert.equal(res.card.text, 'forward tail without blank line', 'truncated upstream still renders its last frame')
+})
+
+test('runModelStream: a mid-stream abort keeps what arrived, reports the error, never throws', async () => {
+  const frame = 'data: ' + JSON.stringify({ choices: [{ index: 0, delta: { content: 'partial' } }] }) + '\n\n'
+  const res = await runModelStream({
+    model: 'shipyard-standard',
+    prompt: 'hi',
+    fetchFn: async () => stubStream([frame], new Error('stream aborted')),
+  })
+  assert.equal(res.status, 'error', 'abort surfaces as a status, not a thrown exception')
+  assert.match(res.error!.message, /aborted/)
+  assert.equal(res.card.text, 'partial', 'the page renders what arrived before the abort')
+  assert.equal(res.card.tokens, null, 'un-received usage/tokens stay null, not NaN')
 })

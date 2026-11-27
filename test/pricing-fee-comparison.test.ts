@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 // features — and the model cost in the worked example comes ONLY from the
 // routed candidates the rates table is rendered from, never hardcoded.
 process.env.SHIPYARD_API_KEYS = 'sk-fee-test'
-const { default: app } = await import('../app.ts')
+const { default: app, feeComparisonSectionForTest } = await import('../app.ts')
 
 const pricing = async (): Promise<string> => {
   const res = await app.request('/pricing')
@@ -51,4 +51,18 @@ test('the worked example prices are derived from the routed rates table, not har
     named.length === 0 || named.every((n) => rates.has(n)),
     'fee example only names models from the routed candidates',
   )
+})
+
+test('fee comparison unpriced fallback: no paid models routed → sane copy, zero NaN/undefined', () => {
+  // Only free (zero-cost) models routed — there is no list price to work an
+  // example from. The section must degrade to plain words, never leak
+  // NaN/$undefined into the page copy.
+  const unpriced = [
+    { model: 'local-a', tier: 'economy', in: 0, out: 0, ctx: 128_000 },
+    { model: 'local-b', tier: 'standard', in: 0, out: 0, ctx: 200_000 },
+  ]
+  const html = feeComparisonSectionForTest(unpriced)
+  assert.ok(html.includes('no paid models routed'), 'the empty state is explained in words')
+  assert.ok(/NaN|undefined/.test(html) === false, 'no NaN or undefined leaks into the HTML')
+  assert.ok(html.includes('Shipyard Inference') && html.includes('OpenRouter'), 'the fee table itself still renders')
 })

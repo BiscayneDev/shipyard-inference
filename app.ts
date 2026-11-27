@@ -1161,7 +1161,10 @@ function usageRows(surfaces){
     var delta=(s.deltaPct===null||s.deltaPct===undefined)?'':' '+(arrow?arrow+Math.abs(s.deltaPct)+'%':'·'+Math.round(s.deltaPct)+'%');
     var tok=s.inputTokens+s.outputTokens;
     tok=tok>=1000000?(tok/1000000).toFixed(1)+'M':tok>=1000?Math.round(tok/1000)+'k':String(tok);
-    return '<div class="surface"><b>'+s.surface+'</b> $'+(Number(s.spentUsd)||0).toFixed(2)+' · '+s.requests+' reqs · '+tok+' tok'+delta+'</div>';
+    // Defense in depth: the surface enum is bounded upstream, but the label is
+    // HTML-escaped at the render boundary anyway — nothing unescaped is spliced in.
+    var esc=function(t){return (t==null?'':String(t)).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')};
+    return '<div class="surface"><b>'+esc(s.surface)+'</b> $'+(Number(s.spentUsd)||0).toFixed(2)+' · '+s.requests+' reqs · '+tok+' tok'+delta+'</div>';
   }).join('')
 }
 async function load(){
@@ -1212,18 +1215,11 @@ if($('#key').value)load();
 // portal. The page is a FUNCTION built at request time; the model universe
 // comes only from the live routed candidates — never a hardcoded list.
 // ---------------------------------------------------------------------------
-/** Routed-candidate options for the playground selector, cheapest first. */
+/** Routed-candidate options for the playground selector, cheapest first —
+ *  derived from pricingData() (the same dedupe/source of truth the rates table
+ *  uses), re-sorted globally by per-1M cost so the selector's order is unchanged. */
 function playgroundModelOptions(): Array<{ id: string; inp: number; out: number }> {
-  const seen = new Set<string>()
-  const opts: Array<{ id: string; inp: number; out: number }> = []
-  for (const cand of candidates) {
-    for (const m of cand.models ?? []) {
-      if (seen.has(m.model)) continue
-      seen.add(m.model)
-      opts.push({ id: m.model, inp: Number(m.inputCostPerMTok) || 0, out: Number(m.outputCostPerMTok) || 0 })
-    }
-  }
-  return opts.sort((a, b) => a.inp + a.out - (b.inp + b.out))
+  return pricingData().map((r) => ({ id: r.model, inp: r.in, out: r.out })).sort((a, b) => a.inp + a.out - (b.inp + b.out))
 }
 
 function playgroundHtml(models: Array<{ id: string; inp: number; out: number }>): string {
@@ -1264,7 +1260,7 @@ ${modelChecks}
 <div id="results"></div>
 <p class="note">Out of balance? A 402 in a card means the channel is empty — <a href="/connect">top up through the in-browser payment channel flow →</a>, then re-run.</p>
 <script type="module">
-import { MAX_PLAYGROUND_MODELS, pickModels, emptyPlaygroundCard, applyFrame } from '/playground-core.js';
+import { MAX_PLAYGROUND_MODELS, pickModels, runModelStream } from '/playground-core.js';
 const $=s=>document.querySelector(s);
 let picked=[];
 function syncSelection(){
@@ -1290,31 +1286,22 @@ async function run(){
 }
 async function runModel(model,prompt,headers,el){
   // One real, billed gateway call per model — the explicit-model path, no auto.
-  try{
-    const r=await fetch('/v1/chat/completions',{method:'POST',headers:headers,body:JSON.stringify({model:model,messages:[{role:'user',content:prompt}],stream:true,stream_options:{include_usage:true}})});
-    if(r.status===402){
-      el.querySelector('.stat').innerHTML='402 — channel balance empty. <a href="/connect">Open a payment channel in your browser →</a>';
-      return;
-    }
-    if(!r.ok){el.querySelector('.stat').textContent='error '+r.status;el.querySelector('.out').textContent=(await r.text()).slice(0,300);return;}
-    const reader=r.body.getReader();const dec=new TextDecoder();let buf='';let card=emptyPlaygroundCard();
-    for(;;){
-      const step=await reader.read();if(step.done)break;
-      buf+=dec.decode(step.value,{stream:true});
-      let idx;
-      while((idx=buf.indexOf('\\n\\n'))>=0){
-        const raw=buf.slice(0,idx);buf=buf.slice(idx+2);
-        for(const line of raw.split('\\n')){
-          if(line.indexOf('data:')!==0)continue;
-          const data=line.slice(5).trim();
-          if(data==='[DONE]')continue;
-          card=applyFrame(card,JSON.parse(data));
-        }
-      }
-    }
-    el.querySelector('.out').textContent=card.text||'(empty reply)';
-    el.querySelector('.stat').textContent='ttft '+(card.ttftMs===null?'—':card.ttftMs+'ms')+' · '+(card.tokens===null?'—':card.tokens+' tok')+' · $'+(card.costUsd===null?'—':card.costUsd.toFixed(6));
-  }catch(err){el.querySelector('.stat').textContent='error: '+err.message}
+  // Transport lives in the shared core; the page only renders the result. An
+  // aborted/truncated stream never throws: the card keeps what arrived.
+  const res=await runModelStream({model:model,prompt:prompt,headers:headers});
+  if(res.status==='unpaid'){
+    el.querySelector('.stat').innerHTML='402 — channel balance empty. <a href="/connect">Open a payment channel in your browser →</a>';
+    return;
+  }
+  if(res.status==='http-error'){
+    el.querySelector('.stat').textContent='error '+res.httpStatus;
+    el.querySelector('.out').textContent=res.body;
+    return;
+  }
+  if(res.error){el.querySelector('.stat').textContent='error: '+res.error.message}
+  const card=res.card;
+  el.querySelector('.out').textContent=card.text||'(empty reply)';
+  el.querySelector('.stat').textContent='ttft '+(card.ttftMs===null?'—':card.ttftMs+'ms')+' · '+(card.tokens===null?'—':card.tokens+' tok')+' · $'+(card.costUsd===null?'—':card.costUsd.toFixed(6));
 }
 $('#run').addEventListener('click',run);
 Array.from(document.querySelectorAll('.mopt input')).forEach(function(b){b.addEventListener('change',syncSelection)});
@@ -1507,8 +1494,8 @@ function pricingRows(): string {
  * derived live from pricingData() — the routed candidates ARE the source, the
  * same numbers the rates table above renders; nothing here is hardcoded.
  */
-function feeComparisonSection(): string {
-  const cheapest = pricingData()
+function feeComparisonSection(rates: Array<{ in: number; out: number; model: string }> = pricingData()): string {
+  const cheapest = rates
     .filter((r) => r.in + r.out > 0)
     .sort((a, b) => a.in + a.out - (b.in + b.out))[0]
   // A sanity fallback: with only free models routed there is no list cost to
@@ -1540,6 +1527,9 @@ function feeComparisonSection(): string {
   <p class="note">The comparison, plainly: a credit-fee model is a fair way to run a router, and OpenRouter passes token prices through honestly. The difference is architectural — x402 makes the payment per-request on-chain instead of pre-paid off-chain, so there is no credit purchase to carry a percentage and no minimum fee to eat on small top-ups. You pay the list price above and the chain, once per channel close.</p>
 </div>`
 }
+
+/** Test hook for the unpriced fallback: the section against an explicit rates list. */
+export const feeComparisonSectionForTest = feeComparisonSection
 
 const PRICING_HTML = (rows: string, hasLocal: boolean): string => `<!doctype html><html lang="en"><head><meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
