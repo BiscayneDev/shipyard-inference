@@ -85,6 +85,7 @@ import {
   SupabaseTelemetryStore,
   createInProcessReporter,
   createOperatorConsole,
+  parseWindowMs,
 } from './dist/operator/index.js'
 // Landing page HTML, generated from public/index.html by scripts/build-web.mjs.
 import { LANDING_HTML } from './landing.generated.js'
@@ -1661,6 +1662,40 @@ app.get('/api/me', async (c) => {
             }
           : null,
     ),
+  })
+})
+
+// Surface usage rollup — `GET /api/me/usage?window=7d`: per-surface spend for
+// the key's project over the window plus a delta vs the equal-length previous
+// window ("agent $148 · +61%"). Surfaces are the task classes clients already
+// send through the dinghy header (`x-dinghy-task-class`, ingested by
+// taskHeaderHints and recorded as `requestClass` on the hub's request events),
+// bucketed to 'unknown' when none is present. Registered beside /api/me: same
+// key auth, same hub-boot middleware, before the operator mount.
+app.get('/api/me/usage', async (c) => {
+  const auth = await resolveAuth({ keyStore }, c.req.header('authorization'))
+  if (!auth.ok || !auth.account) {
+    return c.json({ error: 'invalid or missing API key' }, 401)
+  }
+  const raw = c.req.query('window') ?? c.req.query('windowMs')
+  // 7d default per the parity plan; parseWindowMs also accepts '24h'/'60m'/raw ms.
+  const windowMs = parseWindowMs(raw, 7 * 24 * 60 * 60 * 1000)
+  if (windowMs > 366 * 24 * 60 * 60 * 1000) {
+    return c.json({ error: 'window too large (max 366d)' }, 400)
+  }
+  // Same attribution rule as /api/me: a key sees its project's shared usage,
+  // so the rollup is scoped to projectId ?? userId.
+  const usageKey = auth.account.projectId ?? auth.account.userId
+  const rollup = hub.usageRollup(windowMs, { userId: usageKey })
+  return c.json({
+    account: {
+      userId: auth.account.userId,
+      wallet: auth.account.wallet ?? null,
+      label: auth.account.label ?? null,
+    },
+    window: raw ?? '7d',
+    windowMs,
+    surfaces: rollup.surfaces,
   })
 })
 

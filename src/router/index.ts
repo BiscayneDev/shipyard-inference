@@ -31,6 +31,12 @@ export type {
   UsageTotals,
   UsageModelTotals,
 } from './usage.js'
+export { buildUsageRollup, usageSurfaceLabel } from './usage-rollup.js'
+export type {
+  UsageRollupEvent,
+  UsageSurfaceRow,
+  UsageRollup,
+} from './usage-rollup.js'
 export { isCapable } from './capabilities.js'
 export { inferTier } from './auto-tier.js'
 export type { AutoTierThresholds } from './auto-tier.js'
