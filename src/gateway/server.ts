@@ -1255,6 +1255,16 @@ export function createGatewayApp(config: GatewayConfig): Hono {
         // stream waits forever and the response never terminates.
         c.req.raw.signal.addEventListener('abort', () => controller.abort(), { once: true })
 
+        // D.2 timings: ttftMs is request-start → first content flush (the
+        // first provider event that produces a chunk for the client — a
+        // `done`-only stream, e.g. an empty completion or a pre-token abort,
+        // never flushed content and reports ttftMs: null). durationMs spans
+        // request-start → end-of-stream. Both ride the x_shipyard trailer
+        // ("valid OpenAI chunk shape", x_shipyard as a sibling key) and the
+        // retained lookup record.
+        const streamStartedAt = Date.now()
+        let firstFlushAt: number | undefined
+
         const { stream: tstream, finish } = wrapTender(
           auth.account?.userId,
           id,
@@ -1276,6 +1286,7 @@ export function createGatewayApp(config: GatewayConfig): Hono {
                 if (usage) meterUsage = usage
               }
               if (config.guardrails && event.type === 'text_delta') guardText += event.text
+              if (event.type !== 'done' && firstFlushAt === undefined) firstFlushAt = Date.now()
               for (const chunk of encoder.forEvent(event)) {
                 await stream.writeSSE({ data: JSON.stringify(chunk) })
               }
@@ -1325,6 +1336,11 @@ export function createGatewayApp(config: GatewayConfig): Hono {
                   // drives billing and error-rate accounting downstream.
                   // Computed once above — the lookup record reuses this value.
                   outcome: settledOutcome,
+                  // D.2 timings: ms from request-start to the first content
+                  // flush (null when nothing was flushed before the stream
+                  // ended), and request-start → end-of-stream.
+                  ttftMs: firstFlushAt !== undefined ? firstFlushAt - streamStartedAt : null,
+                  durationMs: Date.now() - streamStartedAt,
                   ...(ctx.failover
                     ? {
                         failover: {
@@ -1360,6 +1376,8 @@ export function createGatewayApp(config: GatewayConfig): Hono {
             // Tokens come from the router's `request_completed` (captured into
             // ctx) — the authoritative usage the billing paths already use.
             ...(ctx.usage ? { tokens: ctx.usage } : {}),
+            ttftMs: firstFlushAt !== undefined ? firstFlushAt - streamStartedAt : null,
+            durationMs: Date.now() - streamStartedAt,
           })
           await stream.writeSSE({ data: '[DONE]' })
           // Awaited settle: spend + one ledger row before the stream terminates. Failure throws into the stream catch.
@@ -1375,6 +1393,9 @@ export function createGatewayApp(config: GatewayConfig): Hono {
     }
 
     try {
+      // D.2: non-stream responses have no flush point — ttftMs is null
+      // (nothing streamed), durationMs spans the model call.
+      const nonStreamStartedAt = Date.now()
       const res = await als.run(ctx, () => router.chat(params, { signal: c.req.raw.signal }))
       if (exposeCost) {
         if (ctx.model) c.header('x-shipyard-model', ctx.model)
@@ -1417,6 +1438,8 @@ export function createGatewayApp(config: GatewayConfig): Hono {
           completed: true,
         }),
         ...(res.usage ? { tokens: res.usage } : {}),
+        ttftMs: null,
+        durationMs: Date.now() - nonStreamStartedAt,
       })
       return c.json(llmResponseToOpenAICompletion(res, body.model, id))
     } catch (err) {
