@@ -253,6 +253,14 @@ export interface GatewayConfig {
    * balances still draw down via the credit ledger).
    */
   channelStore?: ChannelStore
+  /**
+   * Request-ID lookup (`GET /v1/requests/:id`) ring bounds. The ring retains
+   * METADATA ONLY per completed request (model/provider/tier/tokens/cost/
+   * outcome/timings) — prompt and completion content are never recorded
+   * (ZDR, tested in `test/request-lookup.test.ts`). Defaults: 5,000 records
+   * over 24h (`REQUEST_RING_MAX` / `REQUEST_TTL_MS`).
+   */
+  requestLookup?: import('./requests.js').RequestLookupOptions
 }
 
 export interface SpendConfig {

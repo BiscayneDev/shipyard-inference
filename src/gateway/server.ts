@@ -60,6 +60,11 @@ import {
 import type { UptoVerified, UptoSettlement } from './x402-upto.js'
 import { handleChannelClose } from './channel-close.js'
 import { classifyOutcome } from '../router/outcome.js'
+import {
+  isRequestLookupOperator,
+  RequestRecordRing,
+  toLookupResponse,
+} from './requests.js'
 import { isCapable } from '../router/capabilities.js'
 import { resolveModelMetadata } from '../router/pricing.js'
 import { estimateCostUsd } from '../router/strategy.js'
@@ -512,7 +517,10 @@ interface RequestContext {
   id?: string
   model?: string
   provider?: string
+  /** Cost the request billied per provider metadata (actualCostUsd). */
   costUsd?: number
+  /** Tokens reported by the upstream on `request_completed`. */
+  usage?: { inputTokens: number; outputTokens: number }
   /** How many provider candidates were attempted (route_selected attempts + 1). */
   attempted?: number
   /** The upstream stream finished normally (done event / request_completed). */
@@ -553,6 +561,7 @@ function capture(ctx: RequestContext, event: RouterEvent): void {
     ctx.completed = true
     if (event.model) ctx.model = event.model
     ctx.costUsd = event.actualCostUsd
+    if (event.usage) ctx.usage = event.usage
     if (event.billed !== undefined) ctx.billed = event.billed
   } else if (event.type === 'failover') {
     // Record the receipt; the `to` rung is filled in by the next
@@ -596,6 +605,53 @@ function classifyFailoverReason(error: unknown): string {
 
 function requestId(): string {
   return `chatcmpl-${randomBytes(12).toString('hex')}`
+}
+
+/**
+ * The identity a retained request record belongs to — the lookup route's
+ * ownership key. A per-user account owns via its `userId`; a static bearer
+ * via the raw token, so one static key can never read another's records.
+ */
+function recordOwner(auth: AuthResult, authHeader: string | undefined): string {
+  if (auth.account) return `acct:${auth.account.userId}`
+  const token = bearerToken(authHeader)
+  return token ? `key:${token}` : 'anon'
+}
+
+/**
+ * Retain a completed request's metadata on the lookup ring (B.1). The
+ * parameters are exactly the ZDR allow-list — prompt/completion content has
+ * no path into this function, and the record shape can't grow a content
+ * field without crossing `test/request-lookup.test.ts`'s needle assertion.
+ */
+function recordRequest(
+  ring: RequestRecordRing,
+  auth: AuthResult,
+  authHeader: string | undefined,
+  id: string,
+  ctx: RequestContext,
+  fields: {
+    outcome: string
+    tokens?: { inputTokens: number; outputTokens: number }
+    ttftMs?: number | null
+    durationMs?: number
+  },
+): void {
+  ring.add({
+    id,
+    owner: recordOwner(auth, authHeader),
+    createdAt: Date.now(),
+    ...(ctx.model ? { model: ctx.model } : {}),
+    ...(ctx.provider ? { provider: ctx.provider } : {}),
+    ...(ctx.routing?.tier ? { tier: ctx.routing.tier } : {}),
+    ...(fields.tokens ? { tokens: fields.tokens } : {}),
+    ...(ctx.costUsd !== undefined ? { costUsd: ctx.costUsd } : {}),
+    // False only on a BYO (own-key) rung — mirrors the trailer's `billed:false`.
+    billed: ctx.billed !== false,
+    outcome: fields.outcome,
+    ttftMs: fields.ttftMs,
+    durationMs: fields.durationMs,
+  })
 }
 
 /**
@@ -752,6 +808,9 @@ export function createGatewayApp(config: GatewayConfig): Hono {
   })
 
   const exposeCost = config.exposeCostHeaders !== false
+  // Bounded in-memory lookup ring (B.1): metadata-only records for
+  // `GET /v1/requests/:id`; ~5k entries / 24h by default, ZDR on content.
+  const requestRing = new RequestRecordRing(config.requestLookup)
   const routeLimiter = new RoutePreviewLimiter(config.routePreviewPerMinute ?? DEFAULT_ROUTE_PREVIEW_PER_MINUTE)
   const app = new Hono()
 
@@ -946,9 +1005,10 @@ export function createGatewayApp(config: GatewayConfig): Hono {
   })
 
   app.post('/v1/chat/completions', async (c) => {
+    const authHeader = c.req.header('authorization')
     const auth = await authOrPayment(
       config,
-      c.req.header('authorization'),
+      authHeader,
       paymentHeaderOf(c),
       '/v1/chat/completions',
       c.req.url,
@@ -1222,6 +1282,14 @@ export function createGatewayApp(config: GatewayConfig): Hono {
             }
           })
           await finish(ctx)
+          // Terminal outcome — computed once so the trailer and the retained
+          // lookup record classify identically (docs/billing-outcomes.md).
+          const settledOutcome = classifyOutcome({
+            attempted: ctx.attempted ?? (ctx.provider ? 1 : 0),
+            tokensEmitted,
+            clientAborted: controller.signal.aborted,
+            completed: ctx.completed,
+          })
           if (config.guardrails && guardText) {
             evaluateGuardrails(config, id, params, guardText, ctx.model)
           }
@@ -1255,12 +1323,8 @@ export function createGatewayApp(config: GatewayConfig): Hono {
                   billed: ctx.billed === false ? false : true,
                   // Classified terminal outcome (docs/billing-outcomes.md):
                   // drives billing and error-rate accounting downstream.
-                  outcome: classifyOutcome({
-                    attempted: ctx.attempted ?? (ctx.provider ? 1 : 0),
-                    tokensEmitted,
-                    clientAborted: controller.signal.aborted,
-                    completed: ctx.completed,
-                  }),
+                  // Computed once above — the lookup record reuses this value.
+                  outcome: settledOutcome,
                   ...(ctx.failover
                     ? {
                         failover: {
@@ -1287,6 +1351,16 @@ export function createGatewayApp(config: GatewayConfig): Hono {
               }),
             })
           }
+          // End-of-stream settle point: the receipt is built and router
+          // events have fired — retain the request's metadata on the lookup
+          // ring. Metadata only; prompt/completion content never reaches this
+          // call (ZDR, asserted by test/request-lookup.test.ts's needle).
+          recordRequest(requestRing, auth, authHeader, id, ctx, {
+            outcome: settledOutcome,
+            // Tokens come from the router's `request_completed` (captured into
+            // ctx) — the authoritative usage the billing paths already use.
+            ...(ctx.usage ? { tokens: ctx.usage } : {}),
+          })
           await stream.writeSSE({ data: '[DONE]' })
           // Awaited settle: spend + one ledger row before the stream terminates. Failure throws into the stream catch.
           await connectionSettle(config.connectionBudget, connHold, id, ctx.costUsd, ctx.billed, { model: ctx.model, provider: ctx.provider })
@@ -1334,12 +1408,49 @@ export function createGatewayApp(config: GatewayConfig): Hono {
       }
       await recordSpend(ctx.costUsd)
       await recordAnchor(config.conversationAnchor, auth.account, ctx)
+      // End-of-stream settle point (non-streaming): retain the request's
+      // metadata on the lookup ring — ZDR, metadata only.
+      recordRequest(requestRing, auth, authHeader, id, ctx, {
+        outcome: classifyOutcome({
+          attempted: ctx.attempted ?? (ctx.provider ? 1 : 0),
+          tokensEmitted: true,
+          completed: true,
+        }),
+        ...(res.usage ? { tokens: res.usage } : {}),
+      })
       return c.json(llmResponseToOpenAICompletion(res, body.model, id))
     } catch (err) {
       await connectionRelease(config.connectionBudget, connHold)
       const { status, body: errBody } = toOpenAIError(err)
       return c.json(errBody, status as 400)
     }
+  })
+
+  // Request-ID lookup (B.1): a bearer key sees only ITS OWN retained records;
+  // an operator token (spend-pause.ts wiring pattern) may look up any. An
+  // unknown id, an expired/evicted one (bounded ring), or another key's
+  // request all answer 404 — never a 500, never evidence of other tenants.
+  app.get('/v1/requests/:id', async (c) => {
+    const authHeader = c.req.header('authorization')
+    const auth = await resolveAuth(config, authHeader)
+    // An operator token authenticates by itself (spend-pause.ts pattern) —
+    // it is not a key-store principal, so the key check passes it through.
+    if (!auth.ok && !isRequestLookupOperator(authHeader)) {
+      return errorJson(c, 401, 'Invalid API key', 'authentication_error')
+    }
+    const record = requestRing.lookup(c.req.param('id'))
+    if (
+      !record ||
+      (record.owner !== recordOwner(auth, authHeader) && !isRequestLookupOperator(authHeader))
+    ) {
+      return errorJson(
+        c,
+        404,
+        'Request not found (records are retained on a bounded in-memory ring for 24 hours).',
+        'not_found_error',
+      )
+    }
+    return c.json(toLookupResponse(record))
   })
 
   // Route preview: the model, tier, and dollar estimate Jev + the router would
