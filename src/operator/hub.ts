@@ -316,6 +316,9 @@ export class TelemetryHub {
     opts: { source?: string; userId?: string } = {},
   ): UsageRollup {
     const now = this.now()
+    // Deliberate half-open (start, end] window — the LOWER bound is exclusive
+    // so chained windows never double-count an event sitting exactly on the
+    // seam (hub.windowed below is inclusive; that's for single-window reads).
     const events = this.ring.filter(
       (e) =>
         e.kind === 'request' &&

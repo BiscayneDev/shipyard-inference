@@ -186,13 +186,17 @@ export async function buildRoutingParams(
   account: Account | undefined,
 ): Promise<LLMChatParams> {
   const params = openAIRequestToChatParams(body)
+  // The enum-validated Dinghy task class (taskHeaderHints drops unknown
+  // values) — used for routing steering AND recorded as `requestClass` on the
+  // completion event so usage rollups surface a real label, never raw input.
+  const task = taskHeaderHints(header)
+  const taskClass = task?.taskClass
   // An explicitly named catalog model is honored exactly; `auto` (or unset)
   // routes by strategy with the auto-tier quality floor.
   const explicitHints = explicitModelHints(config, body.model, params)
   if (explicitHints) params.routingHints = explicitHints
   else {
     const prefs = clientRoutingHints(body.shipyard)
-    const task = taskHeaderHints(header)
     // Body prefs win over header hints (explicit beats inferred).
     if (prefs || task) params.routingHints = { ...params.routingHints, ...task, ...prefs }
     // Conversation anchor: prefer the candidate that served this account's
@@ -216,6 +220,14 @@ export async function buildRoutingParams(
       apiKeyId: account.userId,
       apiKeyLabel: account.label,
     }
+  }
+  // Usage attribution: the validated task class rides in metadata so the
+  // router stamps it on `request_completed` (`requestClass`) — the hub's
+  // per-surface rollup then buckets real traffic as research/chat/… instead
+  // of 'unknown'. Set independently of account presence: anonymous traffic
+  // rolls up too (its scoping key is simply absent).
+  if (taskClass) {
+    params.metadata = { ...(params.metadata ?? {}), requestClass: taskClass }
   }
   return params
 }

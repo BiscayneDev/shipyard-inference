@@ -107,6 +107,49 @@ test('events outside the current AND previous windows are ignored', () => {
   assert.equal(rollup.surfaces.length, 0)
 })
 
+test('window boundaries: event at `at` belongs to the CURRENT window (half-open (start, end])', () => {
+  const rollup = buildUsageRollup(
+    [seedEvent({ at: NOW, requestClass: 'chat', actualCostUsd: 1 })],
+    { windowMs: DAY, at: NOW },
+  )
+  assert.deepEqual(rollup.surfaces.map((s) => s.surface), ['chat'])
+  assert.equal(rollup.surfaces[0]!.requests, 1)
+  assert.equal(rollup.surfaces[0]!.spentUsd, 1)
+})
+
+test('window boundaries: event at exactly at − windowMs falls in the PREVIOUS window', () => {
+  const rollup = buildUsageRollup(
+    [seedEvent({ at: NOW - DAY, requestClass: 'chat', actualCostUsd: 2 })],
+    { windowMs: DAY, at: NOW },
+  )
+  const chat = rollup.surfaces.find((s) => s.surface === 'chat')!
+  assert.ok(chat)
+  // Previous window: rendered honestly as −100% (activity only before now).
+  assert.equal(chat.requests, 0)
+  assert.equal(chat.deltaPct, -100)
+  assert.equal(chat.direction, 'down')
+})
+
+test('window boundaries: event at exactly at − 2·windowMs is excluded', () => {
+  const rollup = buildUsageRollup(
+    [seedEvent({ at: NOW - 2 * DAY, requestClass: 'chat', actualCostUsd: 4 })],
+    { windowMs: DAY, at: NOW },
+  )
+  assert.equal(rollup.surfaces.length, 0)
+})
+
+test('windowMs guards against NaN/0/negative — one day minimum is never NaN-poisoned', () => {
+  for (const bad of [Number.NaN, 0, -5]) {
+    const rollup = buildUsageRollup(
+      [seedEvent({ requestClass: 'chat', actualCostUsd: 1 })],
+      { windowMs: bad, at: NOW },
+    )
+    assert.equal(rollup.windowMs, 1, `windowMs ${bad} must clamp to 1`)
+    // With a 1ms window at NOW, the seeded event (NOW − DAY/2) is out of window.
+    assert.equal(rollup.surfaces.length, 0)
+  }
+})
+
 test(
   'end-to-end: an event recorded through the REAL recording path ' +
     '(Router → reporter → hub) shows up in the rollup',

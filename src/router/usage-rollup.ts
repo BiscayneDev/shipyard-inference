@@ -103,7 +103,9 @@ export function buildUsageRollup(
   opts: { windowMs: number; at?: number; userId?: string },
 ): UsageRollup {
   const at = opts.at ?? Date.now()
-  const windowMs = Math.max(1, opts.windowMs)
+  // Guard non-finite windowMs (NaN poisons `at - windowMs` and every boundary
+  // comparison) alongside the >=1ms clamp.
+  const windowMs = Number.isFinite(opts.windowMs) ? Math.max(1, opts.windowMs) : 1
   const curStart = at - windowMs
   const prevStart = at - 2 * windowMs
 

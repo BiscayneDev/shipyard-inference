@@ -62,6 +62,15 @@ test('key window rolls over after windowMs and spend starts fresh', async () => 
   assert.equal(tracker.checkKeyWindow!('sk-a', shortCap, 1), 'allow')
 })
 
+test('resetKeyWindow deletes the key bucket immediately (operator override)', () => {
+  const tracker = new MemorySpendTracker({ defaultCeilingUsd: 100 })
+  tracker.recordKeyWindow!('sk-a', keyCap, 6)
+  assert.equal(tracker.keyWindowInfo!('sk-a', keyCap).spent, 6)
+  tracker.resetKeyWindow!('sk-a')
+  assert.equal(tracker.keyWindowInfo!('sk-a', keyCap).spent, 0)
+  assert.equal(tracker.checkKeyWindow!('sk-a', keyCap, 0), 'allow')
+})
+
 test('free traffic below the window ceiling stays allowed (CostLaw: $0 never trips)', () => {
   const tracker = new MemorySpendTracker({ defaultCeilingUsd: 0 })
   const drained = { ceilingUsd: 0, windowMs: DAY_MS }
@@ -154,6 +163,8 @@ test('completed request cost is recorded into the key window (end-of-stream)', a
     'windowed spend should accumulate after a billed completion',
   )
 })
+
+// --- Set 2 tests (temporarily lifted for the Set 1 commit) ---
 
 test('startGateway rejects invalid per-key window cap config at load', async () => {
   const { startGateway } = await import('../src/gateway/serve.js')

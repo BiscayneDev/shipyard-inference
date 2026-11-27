@@ -1672,6 +1672,19 @@ app.get('/api/me', async (c) => {
 // taskHeaderHints and recorded as `requestClass` on the hub's request events),
 // bucketed to 'unknown' when none is present. Registered beside /api/me: same
 // key auth, same hub-boot middleware, before the operator mount.
+/** Normalize a window duration to a compact label (e.g. 7d → '7d', 36e5 → '1h'). */
+const windowLabel = (ms: number): string => {
+  const units: Array<[number, string]> = [
+    [86_400_000, 'd'],
+    [3_600_000, 'h'],
+    [60_000, 'm'],
+    [1000, 's'],
+  ]
+  for (const [unitMs, suffix] of units) {
+    if (Number.isFinite(ms) && ms >= unitMs && ms % unitMs === 0) return `${ms / unitMs}${suffix}`
+  }
+  return `${Math.max(1, Math.round(ms / 1000))}s`
+}
 app.get('/api/me/usage', async (c) => {
   const auth = await resolveAuth({ keyStore }, c.req.header('authorization'))
   if (!auth.ok || !auth.account) {
@@ -1693,7 +1706,11 @@ app.get('/api/me/usage', async (c) => {
       wallet: auth.account.wallet ?? null,
       label: auth.account.label ?? null,
     },
-    window: raw ?? '7d',
+    // Normalized window, not the raw query string: the label derives from the
+    // PARSED windowMs (so `?window=604800000` and `?window=7d` both echo '7d'),
+    // and windowSeconds gives consumers an SI unit without re-deriving it.
+    window: windowLabel(windowMs),
+    windowSeconds: Math.round(windowMs / 1000),
     windowMs,
     surfaces: rollup.surfaces,
   })
