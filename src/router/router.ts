@@ -532,10 +532,41 @@ export class Router implements LLMProvider {
       previousErrors: [],
       pricingOverrides: this.opts.pricingOverrides,
     }), tuned.routingHints?.maxTier)
+    // Key-scoped restriction (A.3): applied to the SELECTED decisions — i.e.
+    // AFTER the health filter has gated the pool the strategy ran on, and
+    // downstream of any hard pin (the gateway refuses out-of-scope pins
+    // before routing ever runs). An empty result refuses (NoCapableModel):
+    // a scope never silently falls back to the full pool.
+    const scoped = this.applyKeyScope(selected, tuned.routingHints?.keyScope)
     return {
-      decisions: byokLive.size ? this.promoteByok(selected, byokLive) : selected,
+      decisions: byokLive.size ? this.promoteByok(scoped, byokLive) : scoped,
       ...(tierEvent ? { tierEvent } : {}),
     }
+  }
+
+  /**
+   * Remove decisions outside a key's allowed provider/model scope. Matching
+   * is case-insensitive; scope lists are lowercase-normalized at mint, but
+   * candidate ids and declared models are lowercased here too so pre-existing
+   * mixed-case metadata still matches.
+   */
+  private applyKeyScope(
+    decisions: RoutingDecision[],
+    scope: { providers?: string[]; models?: string[] } | undefined,
+  ): RoutingDecision[] {
+    if (!scope) return decisions
+    const providers = scope.providers?.length
+      ? new Set(scope.providers.map((p) => p.trim().toLowerCase()))
+      : undefined
+    const models = scope.models?.length
+      ? new Set(scope.models.map((m) => m.trim().toLowerCase()))
+      : undefined
+    if (!providers && !models) return decisions
+    return decisions.filter((d) => {
+      if (providers && !providers.has(d.candidate.id.trim().toLowerCase())) return false
+      if (models && !models.has((d.model ?? '').trim().toLowerCase())) return false
+      return true
+    })
   }
 
   /**

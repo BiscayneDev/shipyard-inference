@@ -20,6 +20,17 @@ export interface Account {
   label?: string
   /** Optional scopes used by the operator/admin view. */
   scopes?: string[]
+  /**
+   * Key-scoped provider allow-list (Hopscotch parity "GEMINI ONLY" keys):
+   * routing may only use these provider candidates. Lowercase-normalized at
+   * mint; undefined = unrestricted.
+   */
+  allowedProviders?: string[]
+  /**
+   * Key-scoped model allow-list: routing may only serve these model ids.
+   * Lowercase-normalized at mint; undefined = unrestricted.
+   */
+  allowedModels?: string[]
   /** `active` keys resolve; `revoked` keys remain listed but fail auth. */
   status: 'active' | 'revoked'
   /** Unix-ms creation time. */
@@ -50,6 +61,10 @@ export interface ApiKeyIssueInput {
   wallet?: string
   label?: string
   scopes?: string[]
+  /** Provider allow-list for this key (normalized lowercase at mint). */
+  allowedProviders?: string[]
+  /** Model allow-list for this key (normalized lowercase at mint). */
+  allowedModels?: string[]
 }
 
 export interface ApiKeyStore {
@@ -115,6 +130,22 @@ function inProject(account: Account, projectId: string): boolean {
   return account.projectId === projectId || (!account.projectId && account.userId === projectId)
 }
 
+/**
+ * Normalize a scope allow-list: trim, lowercase, drop empties, dedupe.
+ * Returns undefined for absent/empty input (undefined = unrestricted).
+ */
+function normalizeScopeList(list: string[] | undefined): string[] | undefined {
+  if (!Array.isArray(list)) return undefined
+  const out = [
+    ...new Set(
+      list
+        .filter((s): s is string => typeof s === 'string' && s.trim() !== '')
+        .map((s) => s.trim().toLowerCase()),
+    ),
+  ]
+  return out.length > 0 ? out : undefined
+}
+
 function normalizeIssueInput(input: ApiKeyIssueInput): Account {
   const fallbackId = input.projectId ?? input.tenantId ?? input.userId ?? newUserId()
   return {
@@ -124,6 +155,8 @@ function normalizeIssueInput(input: ApiKeyIssueInput): Account {
     wallet: input.wallet,
     label: input.label,
     scopes: input.scopes,
+    allowedProviders: normalizeScopeList(input.allowedProviders),
+    allowedModels: normalizeScopeList(input.allowedModels),
     status: 'active',
     createdAt: 0,
   }
@@ -210,6 +243,8 @@ interface KeyRow {
   wallet: string | null
   label: string | null
   scopes: string[] | null
+  allowed_providers: string[] | null
+  allowed_models: string[] | null
   status: 'active' | 'revoked'
   created_at: number
   revoked_at: number | null
@@ -225,6 +260,8 @@ function rowToAccount(row: KeyRow): Account {
     wallet: row.wallet ?? undefined,
     label: row.label ?? undefined,
     scopes: row.scopes ?? undefined,
+    allowedProviders: row.allowed_providers ?? undefined,
+    allowedModels: row.allowed_models ?? undefined,
     status: row.status,
     createdAt: row.created_at,
     revokedAt: row.revoked_at ?? undefined,
@@ -269,7 +306,7 @@ export class SupabaseApiKeyStore implements ApiKeyStore {
     const now = Date.now()
     if (hit && now - hit.at < this.ttl) return hit.account
     const url =
-      `${this.base}/${this.table}?select=key_hash,user_id,tenant_id,project_id,wallet,label,scopes,status,created_at,revoked_at` +
+      `${this.base}/${this.table}?select=key_hash,user_id,tenant_id,project_id,wallet,label,scopes,allowed_providers,allowed_models,status,created_at,revoked_at` +
       `&key_hash=eq.${h}&status=eq.active&revoked_at=is.null&limit=1`
     const res = await this.fetchImpl(url, { headers: this.headers })
     if (!res.ok) throw new Error(`supabase key resolve failed: ${res.status} ${await res.text().catch(() => '')}`)
@@ -299,6 +336,8 @@ export class SupabaseApiKeyStore implements ApiKeyStore {
           wallet: account.wallet ?? null,
           label: account.label ?? null,
           scopes: account.scopes ?? null,
+          allowed_providers: account.allowedProviders ?? null,
+          allowed_models: account.allowedModels ?? null,
           status: 'active',
           created_at: at,
           revoked_at: null,
@@ -326,7 +365,7 @@ export class SupabaseApiKeyStore implements ApiKeyStore {
 
   async listProject(projectId: string): Promise<Account[]> {
     const res = await this.fetchImpl(
-      `${this.base}/${this.table}?select=key_hash,user_id,tenant_id,project_id,wallet,label,scopes,status,created_at,revoked_at,key_prefix,last4` +
+      `${this.base}/${this.table}?select=key_hash,user_id,tenant_id,project_id,wallet,label,scopes,allowed_providers,allowed_models,status,created_at,revoked_at,key_prefix,last4` +
         `&${this.projectFilter(projectId)}&order=created_at.desc&limit=200`,
       { headers: this.headers },
     )
@@ -374,7 +413,7 @@ export class SupabaseApiKeyStore implements ApiKeyStore {
 
   async listAccounts(): Promise<Account[]> {
     const res = await this.fetchImpl(
-      `${this.base}/${this.table}?select=key_hash,user_id,tenant_id,project_id,wallet,label,scopes,status,created_at,revoked_at&order=created_at.desc`,
+      `${this.base}/${this.table}?select=key_hash,user_id,tenant_id,project_id,wallet,label,scopes,allowed_providers,allowed_models,status,created_at,revoked_at&order=created_at.desc`,
       { headers: this.headers },
     )
     if (!res.ok) throw new Error(`supabase key list failed: ${res.status}`)
@@ -393,6 +432,8 @@ create table if not exists api_keys (
   wallet     text,
   label      text,
   scopes     jsonb,
+  allowed_providers jsonb,
+  allowed_models    jsonb,
   status     text   not null default 'active',
   created_at bigint not null,
   revoked_at bigint

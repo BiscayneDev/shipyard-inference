@@ -141,6 +141,78 @@ export function estimateBillableCostUsd(config: GatewayConfig, body: OpenAIChatR
 const TIERS = new Set(['economy', 'standard', 'frontier'])
 
 /**
+ * The given account's key scope as routing hints ({@link RoutingHints.keyScope}),
+ * or undefined when the key is unrestricted (no mint-time allow-lists). Lists
+ * are already lowercase-normalized at mint; passed through verbatim.
+ */
+export function keyScopeHintsOf(
+  account: Pick<Account, 'allowedProviders' | 'allowedModels'> | undefined,
+): { providers?: string[]; models?: string[] } | undefined {
+  if (!account?.allowedProviders?.length && !account?.allowedModels?.length) return undefined
+  return {
+    ...(account.allowedProviders?.length ? { providers: account.allowedProviders } : {}),
+    ...(account.allowedModels?.length ? { models: account.allowedModels } : {}),
+  }
+}
+
+/**
+ * Key-scope pre-flight: an explicitly requested model served by a candidate
+ * OUTSIDE the key's allowed scope — or a scope that matches NOTHING this
+ * deployment declares — must be refused BEFORE any upstream attempt
+ * (outcome rejected_pre_flight, cost 0; never a failover, never a 402).
+ * Returns the refusal detail, or undefined when the request may proceed.
+ *
+ * `auto` requests are NOT refused here unless the scope matches nothing at
+ * all: selection runs inside the scope via the router's keyScope filter, and
+ * an empty intersection there throws NoCapableModel (the ordinary contract).
+ */
+export function keyScopeViolation(
+  config: GatewayConfig,
+  account: Account | undefined,
+  body: { model?: string },
+): { allowedProviders?: string[]; allowedModels?: string[] } | undefined {
+  const scope = keyScopeHintsOf(account)
+  if (!scope) return undefined
+  const allowedById = new Set(
+    (scope.providers ?? []).map((p) => p.trim().toLowerCase()),
+  )
+  const allowedModel = new Set((scope.models ?? []).map((m) => m.trim().toLowerCase()))
+
+  const requested = body?.model?.trim().toLowerCase()
+  if (requested && requested !== 'auto' && requested !== 'shipyard-auto') {
+    if (allowedModel.size > 0 && !allowedModel.has(requested)) return { ...(scope.providers?.length ? { allowedProviders: scope.providers } : {}), allowedModels: scope.models }
+    if (allowedById.size > 0) {
+      const owner = config.candidates.find((c) =>
+        (c.models ?? []).some((m) => m.model.trim().toLowerCase() === requested),
+      )
+      if (owner && !allowedById.has(owner.id.trim().toLowerCase())) {
+        return { allowedProviders: scope.providers, ...(scope.models?.length ? { allowedModels: scope.models } : {}) }
+      }
+    }
+    // A pinned model that's in scope can't produce an empty scoped pool.
+    return undefined
+  }
+
+  // Auto request: refuse only when the scope matches NOTHING the deployment
+  // declares (the router would otherwise throw a generic NoCapableModel with
+  // no hint of WHY). A partial overlap proceeds — selection stays in scope.
+  const anyCandidate = config.candidates.some((c) => {
+    const providerOk = allowedById.size === 0 || allowedById.has(c.id.trim().toLowerCase())
+    const modelOk =
+      allowedModel.size === 0 ||
+      (c.models ?? []).some((m) => allowedModel.has(m.model.trim().toLowerCase()))
+    return providerOk && modelOk
+  })
+  if (!anyCandidate) {
+    return {
+      ...(scope.providers?.length ? { allowedProviders: scope.providers } : {}),
+      ...(scope.models?.length ? { allowedModels: scope.models } : {}),
+    }
+  }
+  return undefined
+}
+
+/**
  * Client routing preferences for `auto` requests: `shipyard.providers`
  * (candidate allowlist), `shipyard.min_tier` / `shipyard.max_tier` (clamp the
  * auto-tier decision). Unknown values are ignored, never an error.
@@ -221,6 +293,12 @@ export async function buildRoutingParams(
   account: Account | undefined,
 ): Promise<LLMChatParams> {
   const params = openAIRequestToChatParams(body)
+  // KEY SCOPE (A.3) rides routing hints BEFORE explicit hints are considered:
+  // the router filters the selection pool inside the scope, and a pinned
+  // model outside the scope is refused upstream of routing (the caller checks
+  // keyScopeViolation first). "Wire explicitModelHints AFTER scope filtering."
+  const keyScope = keyScopeHintsOf(account)
+  if (keyScope) params.routingHints = { ...params.routingHints, keyScope }
   // The enum-validated Dinghy task class (taskHeaderHints drops unknown
   // values) — used for routing steering AND recorded as `requestClass` on the
   // completion event so usage rollups surface a real label, never raw input.
@@ -1035,6 +1113,29 @@ export function createGatewayApp(config: GatewayConfig): Hono {
           402,
         )
       }
+    }
+
+    // Key-scoped restrictions (A.3): a pinned model served by an out-of-scope
+    // candidate — or a scope matching nothing this deployment declares — is
+    // refused BEFORE any upstream attempt: outcome rejected_pre_flight, cost
+    // $0, never a failover, never a spend-cap 402. `auto` requests proceed
+    // with the router filtering the selection pool inside the scope.
+    const scopeViolation = keyScopeViolation(config, auth.account, body)
+    if (scopeViolation) {
+      return c.json(
+        {
+          error: {
+            message:
+              'This API key is restricted to providers/models outside its allowed scope.',
+            type: 'key_scope_violation',
+            code: null,
+            param: null,
+            ...(scopeViolation.allowedProviders ? { allowedProviders: scopeViolation.allowedProviders } : {}),
+            ...(scopeViolation.allowedModels ? { allowedModels: scopeViolation.allowedModels } : {}),
+          },
+        },
+        403,
+      )
     }
 
     // Balance drawdown pre-flight: a wallet-bound key must hold a positive

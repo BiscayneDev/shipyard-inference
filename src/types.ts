@@ -80,6 +80,14 @@ export interface RoutingHints {
   /** Client cap on the auto-tier decision: the effective tier is never above this. */
   maxTier?: 'economy' | 'standard' | 'frontier'
   /**
+   * Key-scoped restriction (issued key metadata, Hopscotch parity): selection
+   * may only consider these provider candidates / models. Applied at plan()
+   * AFTER the health filter — an EMPTY intersection is a refusal, never a
+   * silent fallback to the full pool. Set by the gateway from the key's
+   * `allowedProviders` / `allowedModels` mint-time metadata.
+   */
+  keyScope?: { providers?: string[]; models?: string[] }
+  /**
    * Soft preference (e.g. set by the conversation anchor): prefer this
    * provider/model for continuity, but ALWAYS fall through to the rest of the
    * capable pool if it's unavailable or unproductive. Unlike `pin`, this never
