@@ -270,6 +270,16 @@ export interface SpendConfig {
    * window resets. Scopes to project `id` (default `'default'`).
    */
   project?: { ceilingUsd: number; windowMs: number; id?: string }
+  /**
+   * Optional per-key windowed budget: once a key's recorded spend within a
+   * rolling `windowMs` window crosses `ceilingUsd`, that key's traffic is
+   * blocked with a 402 (body `cap: 'key'` plus `spent`/`limit`/`resetsAt` so
+   * portals can render "$15.20 / $18.00, resets at …"). Free/zero-cost
+   * requests still pass while the window is not blown; a blown window stays
+   * blocked (even at $0 cost) until it rolls over. Composes with the
+   * cumulative ceiling above.
+   */
+  key?: { ceilingUsd: number; windowMs: number }
 }
 
 /**

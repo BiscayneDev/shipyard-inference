@@ -21,6 +21,15 @@ export function startGateway(config: GatewayConfig): RunningGateway {
       throw new Error(`invalid gateway config: spend.project.windowMs must be > 0 (got ${projectCap.windowMs})`)
     }
   }
+  const keyWindowCap = config.spend?.key
+  if (keyWindowCap) {
+    if (!(keyWindowCap.ceilingUsd > 0)) {
+      throw new Error(`invalid gateway config: spend.key.ceilingUsd must be > 0 (got ${keyWindowCap.ceilingUsd})`)
+    }
+    if (!(keyWindowCap.windowMs > 0)) {
+      throw new Error(`invalid gateway config: spend.key.windowMs must be > 0 (got ${keyWindowCap.windowMs})`)
+    }
+  }
   const app = createGatewayApp(config)
   const port = config.port ?? 8787
   const server = serve({ fetch: app.fetch, port })

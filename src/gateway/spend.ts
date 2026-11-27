@@ -46,6 +46,35 @@ export interface SpendTracker {
   /** Reset `projectId`'s aggregate (post-top-up / new budget period). */
   resetProject?(projectId: string): void
   /**
+   * Optional per-key windowed budget (Hopscotch parity): blocks a request
+   * when `key`'s recorded spend WITHIN a rolling `windowMs` window crosses
+   * `ceilingUsd`. Mirrors the per-key breaker's free-traffic semantics: a
+   * zero-cost request passes unless the key's window spend has already
+   * reached the ceiling (protected path — a blown window stays blown until
+   * it rolls over or an operator resets).
+   */
+  checkKeyWindow?(
+    key: string,
+    cap: { ceilingUsd: number; windowMs: number },
+    estimatedCostUsd: number,
+  ): 'allow' | 'block'
+  /** Record actual spend against `key`'s rolling window after completion. */
+  recordKeyWindow?(
+    key: string,
+    cap: { ceilingUsd: number; windowMs: number },
+    actualCostUsd: number,
+  ): void
+  /**
+   * Projection for the portal-visible 402 body: how much `key` has spent
+   * inside the current window and when it resets (epoch-ms).
+   */
+  keyWindowInfo?(
+    key: string,
+    cap: { ceilingUsd: number; windowMs: number },
+  ): { spent: number; resetsAt: number }
+  /** Reset `key`'s window bucket (operator override / new budget period). */
+  resetKeyWindow?(key: string): void
+  /**
    * Set a per-key ceiling at issuance (e.g. wallet-issued keys get the
    * operator's default wallet-key ceiling so a compromised key can't
    * outspend its balance faster than the breaker allows).
@@ -152,5 +181,68 @@ export class MemorySpendTracker implements SpendTracker {
 
   resetProject(projectId: string): void {
     this.projectBuckets.delete(projectId)
+  }
+
+  // --- Per-key windowed budget (Hopscotch parity) ---
+
+  // Same bucket discipline as the project cap, but one bucket per KEY: the
+  // bucket starts at the key's first recorded spend and rolls over once
+  // `windowMs` has elapsed — spent returns to 0, block lifts, `resetsAt` is
+  // windowStart + windowMs (portal renders "$15.20 / $18.00, resets at …").
+  private readonly keyBuckets = new Map<
+    string,
+    { amount: number; windowStart: number }
+  >()
+
+  private keyBucket(
+    key: string,
+    cap: { ceilingUsd: number; windowMs: number },
+  ): { amount: number; windowStart: number } {
+    const b = this.keyBuckets.get(key)
+    if (b && Date.now() - b.windowStart >= cap.windowMs) {
+      this.keyBuckets.delete(key)
+      return { amount: 0, windowStart: Date.now() }
+    }
+    return b ?? { amount: 0, windowStart: Date.now() }
+  }
+
+  checkKeyWindow(
+    key: string,
+    cap: { ceilingUsd: number; windowMs: number },
+    estimatedCostUsd: number,
+  ): 'allow' | 'block' {
+    // Protected path (mirrors the cumulative breaker): a key whose WINDOW
+    // spend has reached the ceiling stays blocked even for a zero-cost
+    // request — until the window rolls over. TOCTOU overshoot is accepted
+    // exactly as for the project cap (check at start, record at completion).
+    const b = this.keyBucket(key, cap)
+    if (b.amount > 0 && b.amount >= cap.ceilingUsd) return 'block'
+    // Free traffic is always allowed while the window is not blown — the
+    // breaker guards paid bursts only.
+    if (estimatedCostUsd <= 0) return 'allow'
+    return b.amount + estimatedCostUsd > cap.ceilingUsd ? 'block' : 'allow'
+  }
+
+  recordKeyWindow(
+    key: string,
+    cap: { ceilingUsd: number; windowMs: number },
+    actualCostUsd: number,
+  ): void {
+    if (actualCostUsd <= 0) return
+    const b = this.keyBuckets.get(key)
+    if (b && Date.now() - b.windowStart < cap.windowMs) b.amount += actualCostUsd
+    else this.keyBuckets.set(key, { amount: actualCostUsd, windowStart: Date.now() })
+  }
+
+  keyWindowInfo(
+    key: string,
+    cap: { ceilingUsd: number; windowMs: number },
+  ): { spent: number; resetsAt: number } {
+    const b = this.keyBucket(key, cap)
+    return { spent: b.amount, resetsAt: b.windowStart + cap.windowMs }
+  }
+
+  resetKeyWindow(key: string): void {
+    this.keyBuckets.delete(key)
   }
 }

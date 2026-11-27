@@ -848,6 +848,37 @@ export function createGatewayApp(config: GatewayConfig): Hono {
           402,
         )
       }
+      // Per-key windowed budget: blocks only once the key's recorded spend
+      // inside the rolling window crosses `spend.key.ceilingUsd`. Body carries
+      // spent/limit/resetsAt so portals can render "$15.20 / $18.00".
+      const keyWindowCap = config.spend.key
+      if (
+        keyWindowCap &&
+        config.spend.tracker.checkKeyWindow?.(spendKey, keyWindowCap, estimate) === 'block'
+      ) {
+        const info =
+          config.spend.tracker.keyWindowInfo?.(spendKey, keyWindowCap) ?? {
+            spent: config.spend.tracker.spent(spendKey),
+            resetsAt: Date.now() + keyWindowCap.windowMs,
+          }
+        return c.json(
+          {
+            error: {
+              message:
+                'Spend ceiling exceeded for this key within the current window. Top up to continue — blocked until the window resets.',
+              type: 'spend_ceiling_exceeded',
+              code: null,
+              param: null,
+              cap: 'key',
+              spent: info.spent,
+              limit: keyWindowCap.ceilingUsd,
+              resetsAt: info.resetsAt,
+              ...(config.spend.topUpUrl ? { topUpUrl: config.spend.topUpUrl } : {}),
+            },
+          },
+          402,
+        )
+      }
       if (config.spend.tracker.check(spendKey, estimate) === 'block') {
         return c.json(
           {
@@ -888,6 +919,12 @@ export function createGatewayApp(config: GatewayConfig): Hono {
       // never debited from the shared balance.
       if (ctx.billed === false) return
       config.spend.tracker.record(spendKey, costUsd)
+      // Per-key windowed budget: the same cost accrues inside the rolling
+      // window bucket (drives spent/resetsAt in the 402 body).
+      const keyWindowCap = config.spend.key
+      if (keyWindowCap) {
+        config.spend.tracker.recordKeyWindow?.(spendKey, keyWindowCap, costUsd)
+      }
       const projectCap = config.spend.project
       if (projectCap) {
         config.spend.tracker.recordProject?.(projectCap.id ?? 'default', projectCap, costUsd)
