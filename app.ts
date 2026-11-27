@@ -564,7 +564,7 @@ footer{color:var(--muted);font-size:13px;padding:34px 0 0;border-top:1px solid v
 const navHtml = (active: string): string => {
   const link = (href: string, id: string, label: string): string =>
     `<a href="${href}"${id === active ? ' class="active"' : ''}>${label}</a>`
-  return `<header class="tnav"><a class="brand" href="/"><span class="sig">◢</span> shipyard <span class="dim">·</span> inference</a><div class="lnk">${link('/keys', 'keys', 'keys')}${link('/connect', 'connect', 'connect')}${link('/pricing', 'pricing', 'pricing')}${link('/me', 'me', 'usage')}${link('/dashboard/', 'dashboard', 'dashboard')}</div></header>`
+  return `<header class="tnav"><a class="brand" href="/"><span class="sig">◢</span> shipyard <span class="dim">·</span> inference</a><div class="lnk">${link('/keys', 'keys', 'keys')}${link('/connect', 'connect', 'connect')}${link('/playground', 'playground', 'playground')}${link('/pricing', 'pricing', 'pricing')}${link('/me', 'me', 'usage')}${link('/dashboard/', 'dashboard', 'dashboard')}</div></header>`
 }
 
 // ---------------------------------------------------------------------------
@@ -1203,6 +1203,126 @@ if($('#key').value)load();
 }
 
 // ---------------------------------------------------------------------------
+// "Playground" (D.1) — one prompt, up to three user-selected models, live
+// TTFT/token/cost comparison. Every run panel fires a REAL, billed gateway
+// call on the explicit-model path (`model` named = pinned, no auto-routing),
+// reading the x_shipyard receipt trailer (D.2 ttftMs) out of the SSE stream.
+// The 402 x402 unpaid path is NOT reimplemented here: the card links to the
+// proven browser channel payer via /connect (public/src/upto.js), same as the
+// portal. The page is a FUNCTION built at request time; the model universe
+// comes only from the live routed candidates — never a hardcoded list.
+// ---------------------------------------------------------------------------
+/** Routed-candidate options for the playground selector, cheapest first. */
+function playgroundModelOptions(): Array<{ id: string; inp: number; out: number }> {
+  const seen = new Set<string>()
+  const opts: Array<{ id: string; inp: number; out: number }> = []
+  for (const cand of candidates) {
+    for (const m of cand.models ?? []) {
+      if (seen.has(m.model)) continue
+      seen.add(m.model)
+      opts.push({ id: m.model, inp: Number(m.inputCostPerMTok) || 0, out: Number(m.outputCostPerMTok) || 0 })
+    }
+  }
+  return opts.sort((a, b) => a.inp + a.out - (b.inp + b.out))
+}
+
+function playgroundHtml(models: Array<{ id: string; inp: number; out: number }>): string {
+  const modelChecks = models
+    .map(
+      (m) =>
+        `<label class="mopt"><input type="checkbox" value="${m.id}"/> <b>${m.id}</b> <span class="muted">($${m.inp.toFixed(2)} in / $${m.out.toFixed(2)} out per 1M)</span></label>`,
+    )
+    .join('\n')
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Playground · Shipyard Inference</title>
+${TERMINAL_FONTS}
+<style>${TERMINAL_CSS}
+.wrap{max-width:900px}
+.mopts{display:flex;gap:14px;flex-wrap:wrap;margin:14px 0}
+.mopt{display:flex;gap:7px;align-items:center;border:1px solid var(--line2);border-radius:10px;padding:8px 12px;cursor:pointer;font-size:13px}
+.mopt input{margin:0}
+.pgcard{border:1px solid var(--line2);border-radius:12px;padding:14px 16px;margin:12px 0}
+.pgcard .num{font-family:var(--mono);font-size:14px}
+.pgcard .stat{font-family:var(--mono);font-size:12.5px;color:var(--term2);margin:6px 0}
+.pgcard .out{white-space:pre-wrap;font:13px/1.7 var(--mono);color:#d7e2f0;background:rgba(10,18,38,.65);border:1px solid var(--line);border-radius:10px;padding:12px;overflow:auto;margin:8px 0 0}
+#warn{font-family:var(--mono);font-size:12px;color:var(--amber);min-height:16px}
+</style></head><body><div class="wrap">
+${navHtml('playground')}
+<span class="pill"><span class="blip"></span> one prompt · up to three models · real billed calls</span>
+<h1>Run it once. <em>Compare three ways.</em></h1>
+<p class="sub">The same prompt goes to every model you pick — each through the real gateway on the explicit-model path, each a live, metered, per-call settle in USDC. Cards show time-to-first-token, tokens, and actual billed cost from the x_shipyard receipt.</p>
+<div class="mopts">
+${modelChecks}
+</div>
+<div id="warn"></div>
+<textarea id="prompt" rows="4" placeholder="Ask once — e.g. “Explain x402 payment channels in two sentences.”"></textarea>
+<div class="loadrow">
+  <input id="key" placeholder="sk-shipyard-… (your API key — blank tries the x402 pay-per-call path)"/>
+  <button id="run">Run on selected models</button>
+</div>
+<div id="results"></div>
+<p class="note">Out of balance? A 402 in a card means the channel is empty — <a href="/connect">top up through the in-browser payment channel flow →</a>, then re-run.</p>
+<script type="module">
+import { MAX_PLAYGROUND_MODELS, pickModels, emptyPlaygroundCard, applyFrame } from '/playground-core.js';
+const $=s=>document.querySelector(s);
+let picked=[];
+function syncSelection(){
+  const checked=Array.from(document.querySelectorAll('.mopt input')).filter(function(b){return b.checked});
+  const res=pickModels(checked.map(function(b){return b.value}));
+  checked.forEach(function(b){b.checked=res.models.indexOf(b.value)>=0});
+  $('#warn').textContent=res.rejected.length?('Max '+MAX_PLAYGROUND_MODELS+' models per run — not selected: '+res.rejected.join(', ')):'';
+  $('#run').disabled=res.models.length===0;
+  picked=res.models;
+}
+async function run(){
+  const prompt=$('#prompt').value.trim();if(!prompt||!picked.length)return;
+  const headers={'content-type':'application/json'};
+  const key=$('#key').value.trim();
+  if(key)headers.authorization='Bearer '+key;
+  $('#results').innerHTML='';
+  for(const model of picked){
+    const el=document.createElement('div');el.className='pgcard';
+    el.innerHTML='<div class="num">'+model+'</div><div class="stat">running…</div><pre class="out"></pre>';
+    $('#results').appendChild(el);
+    runModel(model,prompt,headers,el);
+  }
+}
+async function runModel(model,prompt,headers,el){
+  // One real, billed gateway call per model — the explicit-model path, no auto.
+  try{
+    const r=await fetch('/v1/chat/completions',{method:'POST',headers:headers,body:JSON.stringify({model:model,messages:[{role:'user',content:prompt}],stream:true,stream_options:{include_usage:true}})});
+    if(r.status===402){
+      el.querySelector('.stat').innerHTML='402 — channel balance empty. <a href="/connect">Open a payment channel in your browser →</a>';
+      return;
+    }
+    if(!r.ok){el.querySelector('.stat').textContent='error '+r.status;el.querySelector('.out').textContent=(await r.text()).slice(0,300);return;}
+    const reader=r.body.getReader();const dec=new TextDecoder();let buf='';let card=emptyPlaygroundCard();
+    for(;;){
+      const step=await reader.read();if(step.done)break;
+      buf+=dec.decode(step.value,{stream:true});
+      let idx;
+      while((idx=buf.indexOf('\\n\\n'))>=0){
+        const raw=buf.slice(0,idx);buf=buf.slice(idx+2);
+        for(const line of raw.split('\\n')){
+          if(line.indexOf('data:')!==0)continue;
+          const data=line.slice(5).trim();
+          if(data==='[DONE]')continue;
+          card=applyFrame(card,JSON.parse(data));
+        }
+      }
+    }
+    el.querySelector('.out').textContent=card.text||'(empty reply)';
+    el.querySelector('.stat').textContent='ttft '+(card.ttftMs===null?'—':card.ttftMs+'ms')+' · '+(card.tokens===null?'—':card.tokens+' tok')+' · $'+(card.costUsd===null?'—':card.costUsd.toFixed(6));
+  }catch(err){el.querySelector('.stat').textContent='error: '+err.message}
+}
+$('#run').addEventListener('click',run);
+Array.from(document.querySelectorAll('.mopt input')).forEach(function(b){b.addEventListener('change',syncSelection)});
+syncSelection();
+</script></div></body></html>`
+}
+
+// ---------------------------------------------------------------------------
 // The combined app.
 // Advertiser onboarding page — symmetric to /connect. Set a line + x402
 // destination + a per-block bid, and the campaign enters the live first-price
@@ -1483,6 +1603,22 @@ app.get('/pricing', (c) =>
 )
 app.get('/manifesto', (c) => c.html(MANIFESTO_HTML))
 app.get('/me', (c) => c.html(ME_HTML))
+// Playground + its client core module (D.1) — registered BEFORE the /portal
+// mount and the operator catch-all so both lose. Public page: no bearer comes
+// with it; payments ride the key header or the 402 x402 challenge.
+app.get('/playground', (c) => c.html(playgroundHtml(playgroundModelOptions())))
+app.get('/playground-core.js', async (c) => {
+  const { readFile } = await import('node:fs/promises')
+  const { dirname, join } = await import('node:path')
+  const { fileURLToPath } = await import('node:url')
+  try {
+    const here = dirname(fileURLToPath(import.meta.url))
+    const buf = await readFile(join(here, 'examples/chat-portal/public/src/playground-core.js'))
+    return c.body(buf, 200, { 'content-type': 'text/javascript; charset=utf-8' })
+  } catch {
+    return c.notFound()
+  }
+})
 app.route('/', createOwnerKeyApp({ operatorTokens: OPERATOR_TOKENS, keyStore, caps: PROJECT_CAPS }))
 // Connect Shipyard (OAuth code + PKCE + client secret for Dock). Fail-closed: mounted only when
 // the CSRF secret and login URL are configured. Sign-in arrives via the web app's token handoff
