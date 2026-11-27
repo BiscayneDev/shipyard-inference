@@ -1,5 +1,7 @@
 # Hopscotch Parity II — "as good as hopscotchlabs.ai" Implementation Plan
 
+> **STATUS (2026-11-27): Track A SHIPPED** — A.1 windowed key budget (`83e27d3`), fixups (`835a3e3`, `f8d87ad`), A.2 rate ceiling `a86f90e`, A.3 key scopes `d796374`, A.4 pause-all `bd30341` + gap fixes `4d54b6e`/`47da9ac` (shared `billable-gates.ts`, pause fail-closed on unestimateable, /v1/messages coverage, migration). Spec + quality reviews APPROVED each round. Wave two pending: B.1, D.2.
+
 > **For Hermes:** Use subagent-driven-development skill to implement this plan task-by-task.
 
 **Goal:** Close the remaining feature gaps between Shipyard Inference and Hopscotch's current marketing surface (Nov 2026), on our terms — appliance + x402 + Jev stay the differentiators; Hopscotch remains a friendly upstream, not a breadth rival.
