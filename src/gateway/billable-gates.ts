@@ -96,7 +96,7 @@ export function evaluateRateCap(
         message:
           'Per-minute spend ceiling exceeded. Wait for the window to roll over, or lower request cost.',
         type: 'spend_ceiling_exceeded',
-        code: null,
+        code: 'key_ceiling_reached',
         param: null,
         cap: 'rate',
         spent: spend.tracker.rateSpent?.(spendKey, rateWindow) ?? 0,

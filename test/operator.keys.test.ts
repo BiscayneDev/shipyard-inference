@@ -53,8 +53,13 @@ test('operator can issue, list, and revoke tenant-scoped API keys', async () => 
   assert.equal(revoked.keys[0]?.status, 'revoked')
   assert.ok(revoked.keys[0]?.revokedAt)
 
-  const denied = await gateway.request('/v1/models', {
-    headers: { authorization: `Bearer ${issued.key}` },
+  // The model list is intentionally public (read-only capability preflight);
+  // revocation must still close the inference path.
+  assert.equal((await gateway.request('/v1/models')).status, 200)
+  const denied = await gateway.request('/v1/chat/completions', {
+    method: 'POST',
+    headers: { authorization: `Bearer ***`, 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'm', messages: [{ role: 'user', content: 'revoked key' }] }),
   })
   assert.equal(denied.status, 401)
 })

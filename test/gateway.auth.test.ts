@@ -53,14 +53,22 @@ test('revoked keys fail auth', async () => {
   assert.equal(res.status, 401)
 })
 
-test('missing tokens are rejected when auth is configured', async () => {
+test('models list is public; missing tokens are still rejected on inference', async () => {
   const store = new MemoryApiKeyStore()
   const auth = await resolveAuth({ keyStore: store }, undefined)
   assert.equal(auth.ok, false)
 
   const { app } = appWith(store)
   const res = await app.request('/v1/models')
-  assert.equal(res.status, 401)
+  assert.equal(res.status, 200)
+  const chat = await app.request('/v1/chat/completions', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'm', messages: [{ role: 'user', content: 'hello' }] }),
+  })
+  assert.equal(chat.status, 401)
+  const code = ((await chat.json()) as { error: { code: string } }).error.code
+  assert.equal(code, 'invalid_key')
 })
 
 test('bootstrap local-dev mode stays open while still resolving issued keys', async () => {

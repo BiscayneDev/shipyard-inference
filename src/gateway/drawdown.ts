@@ -95,7 +95,7 @@ export function insufficientBalanceBody(
       message:
         'Credit balance exhausted. Top up with USDC via POST /v1/topup to continue serving.',
       type: 'insufficient_balance',
-      code: null,
+      code: 'insufficient_balance',
       param: null,
       balanceUsd,
       ...(x402 ? { topup: buildChallenge(x402, '/v1/topup') } : {}),

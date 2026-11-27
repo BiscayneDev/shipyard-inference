@@ -416,7 +416,7 @@ async function authOrPayment(
     const url = requestUrl ?? resource
     const challenge = () =>
       buildUptoChallenge(x402, url, ceiling).then((ch) =>
-        Response.json(ch.body, {
+        Response.json({ ...ch.body, ...paymentRequiredBody() }, {
           status: 402,
           headers: { 'payment-required': ch.paymentRequiredHeader, 'x-402-challenge': 'solana-usdc-upto' },
         }),
@@ -438,7 +438,7 @@ async function authOrPayment(
     } catch (err) {
       const message = err instanceof Error && err.message ? err.message : JSON.stringify(String(err))
       const ch = await buildUptoChallenge(x402, url, ceiling)
-      return Response.json({ ...ch.body, error: message }, {
+      return Response.json({ ...ch.body, ...paymentRequiredBody(message) }, {
         status: 402,
         headers: { 'payment-required': ch.paymentRequiredHeader, 'x-402-error': message },
       })
@@ -446,7 +446,7 @@ async function authOrPayment(
   }
 
   if (!paymentHeader) {
-    return Response.json(buildChallenge(config.x402, resource), {
+    return Response.json({ ...buildChallenge(config.x402, resource), ...paymentRequiredBody() }, {
       status: 402,
       headers: { 'x-402-challenge': 'solana-usdc' },
     })
@@ -454,10 +454,13 @@ async function authOrPayment(
   const result = await verifyX402Payment(config.x402, paymentHeader)
   if (!result.ok) {
     const challenge = buildChallenge(config.x402, resource)
-    return Response.json({ ...challenge, error: result.error }, {
-      status: 402,
-      headers: { 'x-402-error': String(result.error) },
-    })
+    return Response.json(
+      { ...challenge, ...paymentRequiredBody(String(result.error)) },
+      {
+        status: 402,
+        headers: { 'x-402-error': String(result.error) },
+      },
+    )
   }
   config.onX402Payment?.({
     payer: result.payer,
@@ -743,14 +746,41 @@ function keepAlive(p: Promise<unknown>): void {
     })
 }
 
+/** Machine-readable `error.code` aliases for the OpenAI-style `error.type`. */
+const ERROR_CODES: Record<string, string> = {
+  authentication_error: 'invalid_key',
+  rate_limit_error: 'rate_limited',
+  invalid_request_error: 'invalid_request',
+  not_supported: 'not_supported',
+}
+
 function errorJson(
   c: Context,
   status: number,
   message: string,
   type: string,
+  code?: string,
 ): Response {
-  const body: OpenAIErrorBody = { error: { message, type, code: null, param: null } }
+  // Keep `error` (shape and `type`) for compatibility; `code` is additive and
+  // gives agents a stable discriminator. Callers may override the mapping.
+  const body: OpenAIErrorBody = {
+    error: { message, type, code: code ?? ERROR_CODES[type] ?? 'gateway_error', param: null },
+  }
   return c.json(body, status as 400)
+}
+
+/** Stable discriminator attached to every x402 402 body (legacy `error` kept). */
+function paymentRequiredBody(detail?: string): Record<string, unknown> {
+  return {
+    code: 'payment_required',
+    error: {
+      message: detail ?? 'Payment required. Settle the x402 USDC challenge or supply an API key.',
+      type: 'payment_required',
+      code: 'payment_required',
+      param: null,
+      ...(detail ? { detail } : {}),
+    },
+  }
 }
 
 /**
@@ -985,9 +1015,9 @@ export function createGatewayApp(config: GatewayConfig): Hono {
   }
 
   app.get('/v1/models', async (c) => {
-    if (!(await resolveAuth(config, c.req.header('authorization'))).ok) {
-      return errorJson(c, 401, 'Invalid API key', 'authentication_error')
-    }
+    // Public capability preflight: SDKs and IDEs probe this route before they
+    // have a key. Read-only — it advertises candidates, never routes or bills.
+    // No other /v1 route is opened by this.
     // Read-only capability preflight: old deployments lack this header.
     if (config.decisions?.provider.decideOnce) {
       c.header('x-shipyard-decision-attempt-limit', '1')
@@ -1089,7 +1119,7 @@ export function createGatewayApp(config: GatewayConfig): Hono {
               message:
                 'Project spend ceiling exceeded. Top up to continue — blocked until the window resets.',
               type: 'spend_ceiling_exceeded',
-              code: null,
+              code: 'key_ceiling_reached',
               param: null,
               cap: 'project',
               spentUsd: config.spend.tracker.projectSpent?.(projectId, projectCap) ?? 0,
@@ -1115,7 +1145,7 @@ export function createGatewayApp(config: GatewayConfig): Hono {
               message:
                 'Spend ceiling exceeded for this key within the current window. Top up to continue — blocked until the window resets.',
               type: 'spend_ceiling_exceeded',
-              code: null,
+              code: 'key_ceiling_reached',
               param: null,
               cap: 'key',
               // Discriminator: the cumulative per-key 402 below also says
@@ -1139,7 +1169,7 @@ export function createGatewayApp(config: GatewayConfig): Hono {
             error: {
               message: 'Spend ceiling exceeded for this key. Reset the breaker or top up to continue.',
               type: 'spend_ceiling_exceeded',
-              code: null,
+              code: 'key_ceiling_reached',
               param: null,
               cap: 'key',
               spentUsd: config.spend.tracker.spent(spendKey),

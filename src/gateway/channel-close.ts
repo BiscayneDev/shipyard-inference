@@ -32,7 +32,7 @@ export async function handleChannelClose(
   rawBody: unknown,
 ): Promise<CloseResult> {
   if (!account) {
-    return { status: 401, body: { error: 'Invalid API key', code: 'authentication_error' } }
+    return { status: 401, body: { error: 'Invalid API key', code: 'invalid_key' } }
   }
   if (!channels) {
     return { status: 501, body: { error: 'channel close not available on this deployment', code: 'not_supported' } }
