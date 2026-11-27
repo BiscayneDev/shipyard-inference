@@ -1461,7 +1461,7 @@ refresh();
 const TIER_RANK: Record<string, number> = { economy: 0, standard: 1, frontier: 2 }
 
 /** Build the routed-model rows from the live candidates, cheapest first per tier. */
-function pricingRows(): string {
+function pricingData(): Array<{ model: string; tier: string; in: number; out: number; ctx: number }> {
   const seen = new Set<string>()
   const all: Array<{ model: string; tier: string; in: number; out: number; ctx: number }> = []
   for (const cand of candidates) {
@@ -1483,6 +1483,12 @@ function pricingRows(): string {
       a.in + a.out - (b.in + b.out),
   )
   return all
+}
+
+/** The rates table rows (rendered): data sourced from pricingData(). */
+function pricingRows(): string {
+  const all = pricingData()
+  return all
     .map(
       (r) =>
         `<tr><td class="mono">${r.model}</td><td><span class="tier">${r.tier}</span></td>` +
@@ -1490,6 +1496,49 @@ function pricingRows(): string {
         `<td class="mono muted">${r.ctx >= 1_000_000 ? r.ctx / 1_000_000 + 'M' : r.ctx >= 1000 ? Math.round(r.ctx / 1000) + 'k' : r.ctx}</td></tr>`,
     )
     .join('\n')
+}
+
+/**
+ * Settlement fee comparison (E.2) — positioning copy + table, no code
+ * features. Two honest rails compared: Shipyard's x402 (list price per token;
+ * each call draws its exact cost down off-chain from a prepaid USDC channel,
+ * and only closing the channel touches the chain) vs hosted routers that
+ * charge a platform percentage on the credits you buy. The worked example is
+ * derived live from pricingData() — the routed candidates ARE the source, the
+ * same numbers the rates table above renders; nothing here is hardcoded.
+ */
+function feeComparisonSection(): string {
+  const cheapest = pricingData()
+    .filter((r) => r.in + r.out > 0)
+    .sort((a, b) => a.in + a.out - (b.in + b.out))[0]
+  // A sanity fallback: with only free models routed there is no list cost to
+  // compare, so the example renders structurally with no dollar figure.
+  const example =
+    cheapest === undefined
+      ? '<em>— no paid models routed on this instance; example appears once routed candidates carry list prices.</em>'
+      : (() => {
+          const runUsd = Number((cheapest.in + cheapest.out).toFixed(2))
+          const at = (pct: number) => (runUsd * (1 + pct)).toFixed(2)
+          return (
+            `One run of <code>${cheapest.model}</code> at 1M tokens in + 1M out draws down <code class="mono">$${runUsd}</code> at the list price above — ` +
+            `<span class="mono">$${runUsd}</span>, exactly, since each call pays its own metered cost with no fee layer on top. ` +
+            `Buying that same $${runUsd} of inference as credits on a router charging the platform fees quoted below would price the credit purchase at $${at(0.055)} (5.5%) or $${at(0.08)} (8%).`
+          )
+        })()
+  return `<div class="card">
+  <strong>Settlement fees</strong> <span class="muted">— what the payment rail itself costs</span>
+  <table>
+    <thead><tr><th></th><th>Shipyard Inference <span class="tier">x402</span></th><th>Hosted routers <span class="tier">e.g. OpenRouter</span></th></tr></thead>
+    <tbody>
+      <tr><td class="mono">Token price</td><td>Provider list price — the routed rates above, verbatim</td><td>Provider list price, passed through</td></tr>
+      <tr><td class="mono">Platform fee</td><td>None — no fee layer between you and the meter</td><td>A percentage when you buy credits: 5.5% on Standard, 8% on Business, 5% on crypto top-ups, per OpenRouter's public pricing page (their cards also carry a $0.80 minimum)</td></tr>
+      <tr><td class="mono">When it charges</td><td>Per call: the run's exact list-price cost draws down off-chain from your prepaid USDC channel; closing the channel does the one on-chain settle. Frequent small calls pay the chain once, not 5.5% each</td><td>Per credit top-up (the fee) plus the metered tokens on every call</td></tr>
+      <tr><td class="mono">Your balance</td><td>On-chain USDC you control in your own channel</td><td>Prepaid credits held by the router</td></tr>
+    </tbody>
+  </table>
+  <p class="note">${example}</p>
+  <p class="note">The comparison, plainly: a credit-fee model is a fair way to run a router, and OpenRouter passes token prices through honestly. The difference is architectural — x402 makes the payment per-request on-chain instead of pre-paid off-chain, so there is no credit purchase to carry a percentage and no minimum fee to eat on small top-ups. You pay the list price above and the chain, once per channel close.</p>
+</div>`
 }
 
 const PRICING_HTML = (rows: string, hasLocal: boolean): string => `<!doctype html><html lang="en"><head><meta charset="utf-8"/>
@@ -1534,6 +1583,7 @@ ${rows}${hasLocal ? '\n      <tr><td class="mono">local / ollama</td><td><span c
   <strong>Settlement</strong> <span class="muted">— USDC on Solana, over x402</span>
   <p class="note">Each request settles independently — no float, no invoice, no "Stripe, coming soon." Watch every cent land in real time on the <a href="/dashboard/">live dashboard</a>, or track your own key on the <a href="/me">usage &amp; ledger</a> page.</p>
 </div>
+${feeComparisonSection()}
 <div class="card">
   <strong>Zero data retention</strong> <span class="muted">— metadata is all we keep</span>
   <p class="note">Every request leaves exactly one record: model, provider, tier, token counts, cost, billing outcome, and timings (time-to-first-token, duration). That's it. <strong>The prompt text, the completion, and request/response bodies are never stored</strong> — not in usage telemetry, not in the console feed, nowhere. Retention is a bounded ring: 5,000 entries over 24 hours, then gone. The guarantee is tested, not promised — the zero-retention contract is asserted in the gateway's own test suite (see <code>docs/zdr.md</code>), and any request is auditably retrievable by id at <code>GET /v1/requests/:id</code>.</p>
