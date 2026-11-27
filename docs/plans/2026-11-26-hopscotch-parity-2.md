@@ -1,6 +1,6 @@
 # Hopscotch Parity II — "as good as hopscotchlabs.ai" Implementation Plan
 
-> **STATUS (2026-11-27): Track A SHIPPED** — A.1 windowed key budget (`83e27d3`), fixups (`835a3e3`, `f8d87ad`), A.2 rate ceiling `a86f90e`, A.3 key scopes `d796374`, A.4 pause-all `bd30341` + gap fixes `4d54b6e`/`47da9ac` (shared `billable-gates.ts`, pause fail-closed on unestimateable, /v1/messages coverage, migration). Spec + quality reviews APPROVED each round. Wave two pending: B.1, D.2.
+> **STATUS (2026-11-27): Tracks A + B.1/D.2 SHIPPED** — Track A complete (A.1 `83e27d3`, A.2 `a86f90e`, A.3 `d796374`, A.4 `bd30341` + gap fixes `4d54b6e`/`47da9ac`; shared `billable-gates.ts`, pause fail-closed, /v1/messages coverage, migration). B.1 request lookup with tested ZDR `2416e0b` + D.2 TTFT/duration receipt `ee52ddc` (spec + quality APPROVED; read-once token hardening `c917e47`). Remaining: B.2 ZDR copy (+ app.ts operator wiring), C.2 dashboard card, D.1 playground, E.1 Hopscotch catalog sync (blocked on HOPSCOTCH_API_KEY), E.2 fee table. 666 tests green.
 
 > **For Hermes:** Use subagent-driven-development skill to implement this plan task-by-task.
 
