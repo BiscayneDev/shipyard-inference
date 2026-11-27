@@ -128,7 +128,7 @@ if (OPERATOR_TOKENS.length > 0) setRequestLookupOperatorTokens(OPERATOR_TOKENS)
 const SELF_SERVE_KEYS = selfServeKeysOpen(process.env)
 
 const claudeModels = [
-  { model: 'claude-haiku-4-5', inputCostPerMTok: 0.8, outputCostPerMTok: 4, contextWindow: 200_000, tier: 'economy' as const, capabilities: ['tools' as const] },
+  { model: 'claude-haiku-4-5', inputCostPerMTok: 1, outputCostPerMTok: 5, contextWindow: 200_000, tier: 'economy' as const, capabilities: ['tools' as const] },
   { model: 'claude-sonnet-4-5', inputCostPerMTok: 3, outputCostPerMTok: 15, contextWindow: 200_000, tier: 'standard' as const, capabilities: ['tools' as const] },
 ]
 const gptModels = [

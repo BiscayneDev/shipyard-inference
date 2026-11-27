@@ -31,7 +31,8 @@ test('generated rows are well-formed and priced (no Infinity, positive cost)', (
 test('hand-curated keys win over generated ones on conflict', () => {
   // If a Nous id collides with a curated id, curated stays (spread order).
   assert.equal(DEFAULT_PRICING['claude-opus-4-5']?.inputCostPerMTok, 5, 'curated opus price kept')
-  assert.equal(DEFAULT_PRICING['claude-haiku-4-5']?.inputCostPerMTok, 0.8, 'curated haiku price kept')
+  assert.equal(DEFAULT_PRICING['claude-haiku-4-5']?.inputCostPerMTok, 1, 'curated haiku price kept')
+  assert.equal(DEFAULT_PRICING['claude-haiku-4-5']?.outputCostPerMTok, 5, 'curated haiku output price kept')
 })
 
 test('generated model resolves through resolveModelMetadata, curated stays priced', () => {

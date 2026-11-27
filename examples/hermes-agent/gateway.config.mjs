@@ -20,7 +20,7 @@ export default {
       id: 'anthropic',
       provider: new AnthropicProvider({ apiKey: process.env.ANTHROPIC_API_KEY }),
       models: [
-        { model: 'claude-haiku-4-5', inputCostPerMTok: 0.8, outputCostPerMTok: 4, contextWindow: 200000, tier: 'economy', capabilities: ['tools'] },
+        { model: 'claude-haiku-4-5', inputCostPerMTok: 1, outputCostPerMTok: 5, contextWindow: 200000, tier: 'economy', capabilities: ['tools'] },
         { model: 'claude-sonnet-4-5', inputCostPerMTok: 3, outputCostPerMTok: 15, contextWindow: 200000, tier: 'standard', capabilities: ['tools'] },
       ],
     },

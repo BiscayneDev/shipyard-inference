@@ -118,5 +118,5 @@ Compatibility note: the `error.type` field still reports OpenAI-style values suc
 
 - Inference applies **0% markup** to provider list prices. Revenue later comes from advertiser-funded sponsored placements, not from a spread on routed calls.
 - The "−71% typical" figure uses a direct `claude-sonnet-4-5` call at $3/$15 per 1M tokens as its baseline. A same-tier pinned baseline can be lower; see the footnote in `/compare.md` before repeating the number.
-- Both Haiku 4.5 entries are real config entries with different price points: `claude-haiku-4-5` is a curated alias at $0.80/$4 (`app.ts:128`), and `anthropic/claude-haiku-4-5-20251001` is the pinned provider-native id at $1/$5 (`src/providers/hopscotch.ts:13`). Do not present one as a typo of the other.
+- Haiku 4.5 is published at $1/$5 per 1M under both ids: the curated alias `claude-haiku-4-5` and the pinned provider-native `anthropic/claude-haiku-4-5-20251001`. The alias previously carried the older Haiku 3.5 rate ($0.80/$4); corrected 2026-11-27 against Anthropic's pricing page.
 - Live rates for this deployment: `GET /v1/models` and `/pricing.md`.

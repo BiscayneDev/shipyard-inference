@@ -138,7 +138,7 @@ async function buildProductionInference() {
     const network = process.env.SHIPYARD_SETTLE_NETWORK === 'devnet' ? 'devnet' : 'mainnet'
     const family = process.env.SHIPYARD_X402_FAMILY === 'openai' ? 'openai' : 'anthropic'
     const models = [
-      { model: 'claude-haiku-4-5', inputCostPerMTok: 0.8, outputCostPerMTok: 4, contextWindow: 200000, tier: 'economy', capabilities: ['tools'] },
+      { model: 'claude-haiku-4-5', inputCostPerMTok: 1, outputCostPerMTok: 5, contextWindow: 200000, tier: 'economy', capabilities: ['tools'] },
       { model: 'claude-sonnet-4-5', inputCostPerMTok: 3, outputCostPerMTok: 15, contextWindow: 200000, tier: 'standard', capabilities: ['tools'] },
     ]
     const signer = await payboxSigner({ credentialId: process.env.PAYBOX_CREDENTIAL_ID, network })
@@ -163,7 +163,7 @@ async function buildProductionInference() {
     const signer = await payboxSigner({ credentialId: process.env.PAYBOX_CREDENTIAL_ID, network })
     const account = await registerUsePod() // { token, depositCode } — funds via Paybox on Top up
     const models = [
-      { model: 'claude-haiku-4-5', inputCostPerMTok: 0.8, outputCostPerMTok: 4, contextWindow: 200000, tier: 'economy', capabilities: ['tools'] },
+      { model: 'claude-haiku-4-5', inputCostPerMTok: 1, outputCostPerMTok: 5, contextWindow: 200000, tier: 'economy', capabilities: ['tools'] },
       { model: 'claude-sonnet-4-5', inputCostPerMTok: 3, outputCostPerMTok: 15, contextWindow: 200000, tier: 'standard', capabilities: ['tools'] },
     ]
     const provider = createUsePodProvider({ token: account.token, family: 'anthropic' })
@@ -184,7 +184,7 @@ async function buildProductionInference() {
   // provider, and `maxPrice*` caps per-request spend.
   if (process.env.USEPOD_TOKEN) {
     const models = [
-      { model: 'claude-haiku-4-5', inputCostPerMTok: 0.8, outputCostPerMTok: 4, contextWindow: 200000, tier: 'economy', capabilities: ['tools'] },
+      { model: 'claude-haiku-4-5', inputCostPerMTok: 1, outputCostPerMTok: 5, contextWindow: 200000, tier: 'economy', capabilities: ['tools'] },
       { model: 'claude-sonnet-4-5', inputCostPerMTok: 3, outputCostPerMTok: 15, contextWindow: 200000, tier: 'standard', capabilities: ['tools'] },
     ]
     const provider = createUsePodProvider({ token: process.env.USEPOD_TOKEN, family: 'anthropic' })
@@ -475,7 +475,7 @@ const prodRT = prodInference ? buildRuntime(prodInference) : null
 const runtimeFor = (m) => (m === 'production' && prodRT ? prodRT : demoRT)
 
 const USEPOD_SESSION_MODELS = [
-  { model: 'claude-haiku-4-5', inputCostPerMTok: 0.8, outputCostPerMTok: 4, contextWindow: 200000, tier: 'economy', capabilities: ['tools'] },
+  { model: 'claude-haiku-4-5', inputCostPerMTok: 1, outputCostPerMTok: 5, contextWindow: 200000, tier: 'economy', capabilities: ['tools'] },
   { model: 'claude-sonnet-4-5', inputCostPerMTok: 3, outputCostPerMTok: 15, contextWindow: 200000, tier: 'standard', capabilities: ['tools'] },
 ]
 

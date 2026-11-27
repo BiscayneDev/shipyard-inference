@@ -4,14 +4,14 @@ Every request is billed at the routed model's provider list price. **0% gateway 
 
 ## Routed model rates (per 1M tokens)
 
-Rates are the deployment's candidate configs, checked 2026-11-27. The live authority is `GET /v1/models` and `/pricing` on this deployment. Both Haiku rows are real config entries; they are not a typo of each other.
+Rates are the deployment's candidate configs, checked 2026-11-27. The live authority is `GET /v1/models` and `/pricing` on this deployment. Haiku 4.5 is $1/$5 under both ids; the curated alias carried a stale $0.80/$4 until it was corrected on 2026-11-27 against Anthropic's pricing page.
 
 | Model | Tier | Input | Output | Context |
 | --- | --- | ---: | ---: | ---: |
 | `gpt-4.1-nano` | economy | $0.10 | $0.40 | 1,047,576 |
 | `openai-main/gpt-4o-mini` | economy | $0.15 | $0.60 | 128k |
 | `google-aistudio/gemini-3.1-flash-lite` | economy | $0.25 | $1.50 | 1,048,576 |
-| `claude-haiku-4-5` (curated alias) | economy | $0.80 | $4.00 | 200k |
+| `claude-haiku-4-5` (curated alias) | economy | $1.00 | $5.00 | 200k |
 | `anthropic/claude-haiku-4-5-20251001` (provider-native id) | economy | $1.00 | $5.00 | 200k |
 | `gpt-4.1-mini` | standard | $0.40 | $1.60 | 1,047,576 |
 | `google-aistudio/gemini-3.5-flash-lite` | standard | $0.30 | $2.50 | 1,048,576 |
@@ -25,7 +25,7 @@ Source for the curated alias and baseline: `app.ts:127-129` (gateway candidate c
 
 ## Savings baseline
 
-The "−71% typical vs baseline" figure uses a direct call to `claude-sonnet-4-5` at $3/$15 per 1M as the baseline. At 1M in + 1M out, routing to `claude-haiku-4-5` costs $4.80 vs $18.00 (−73.3%). A **same-tier pinned baseline may be lower**: e.g. `anthropic/claude-sonnet-5` is $2/$10 ($12.00 at the same volume), so part of the headline saving is model choice, not routing alone. Do not quote −71% as a guaranteed routing discount.
+The "−71% typical vs baseline" figure uses a direct call to `claude-sonnet-4-5` at $3/$15 per 1M as the baseline. At 1M in + 1M out, routing to `claude-haiku-4-5` costs $6.00 vs $18.00 (−66.7%). A **same-tier pinned baseline may be lower**: e.g. `anthropic/claude-sonnet-5` is $2/$10 ($12.00 at the same volume), so part of the headline saving is model choice, not routing alone. Do not quote −71% as a guaranteed routing discount.
 
 ## Spend ceilings, per key
 

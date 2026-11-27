@@ -31,9 +31,11 @@ export const DEFAULT_PRICING: Record<string, Omit<ModelMetadata, 'model'>> = {
     tier: 'standard',
     capabilities: ['tools', 'vision', 'json'],
   },
+  // Haiku 4.5 is $1/$5 per Anthropic's pricing page (docs.anthropic.com/en/docs/about-claude/pricing).
+  // $0.80/$4 was the older Haiku 3.5 rate and was stale here.
   'claude-haiku-4-5': {
-    inputCostPerMTok: 0.8,
-    outputCostPerMTok: 4,
+    inputCostPerMTok: 1,
+    outputCostPerMTok: 5,
     contextWindow: 200_000,
     tier: 'economy',
     capabilities: ['tools', 'vision', 'json'],
