@@ -1084,12 +1084,15 @@ $('#load').addEventListener('click',load);
 if($('#key').value)load();
 </script></div></body></html>`
 
-// ---------------------------------------------------------------------------
 // "Dashboard" — A REAL per-user live view (key-authed). Shows the developer
-// their own requests/spend/savings/kickbacks from /api/me, plus the live
-// routed-model catalog. Replaces the old operator-token gate for this route.
+// their own requests/spend/savings/kickbacks from /api/me, the per-surface
+// usage rollup from /api/me/usage (C.2: "agent $148 · ↑61%" rows with zero-
+// request rows hidden), plus the live routed-model catalog. Replaces the old
+// operator-token gate for this route. A FUNCTION called at request time —
+// page markup is never frozen into a const.
 // ---------------------------------------------------------------------------
-const DASHBOARD_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"/>
+function dashboardHtml(): string {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>Dashboard · Shipyard Inference</title>
 ${TERMINAL_FONTS}
@@ -1104,6 +1107,8 @@ ${TERMINAL_FONTS}
 .loadrow{display:flex;gap:10px;flex-wrap:wrap;margin:18px 0}.loadrow input{flex:1;min-width:240px}.loadrow button{margin-top:0}
 .tier{font-family:var(--mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;border:1px solid var(--line2);border-radius:999px;padding:2px 9px;color:var(--term2)}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:680px){.grid2{grid-template-columns:1fr}}
+.surface{font-family:var(--mono);font-size:12.5px;padding:5px 0;border-bottom:1px dashed var(--line2)}
+.surface:last-child{border-bottom:none}
 </style></head><body><div class="wrap">
 ${navHtml('dashboard')}
 <span class="pill"><span class="blip"></span> live · per-key</span>
@@ -1135,6 +1140,11 @@ ${navHtml('dashboard')}
     </div>
   </div>
   <div class="panel">
+    <div class="num">Per-surface usage <span class="muted" id="usage-window"></span></div>
+    <div class="note" id="usage">—</div>
+    <p class="note">What your key actually runs, bucketed by task class, with the change versus the previous window of the same length. Surfaces with no requests stay off the list.</p>
+  </div>
+  <div class="panel">
     <div class="num">Next steps</div>
     <p class="note"><a href="/connect">Connect your IDE</a> · <a href="/me">full usage ledger</a> · <a href="/pricing">pricing</a></p>
   </div>
@@ -1142,6 +1152,18 @@ ${navHtml('dashboard')}
 <script>
 const $=s=>document.querySelector(s);const f=(n)=>'$'+(Number(n)||0).toFixed(6);
 const url=new URL(location.href);if(url.searchParams.get('key'))$('#key').value=url.searchParams.get('key');
+// Per-surface usage rows (C.2): built per load from GET /api/me/usage —
+// zero-request surfaces hidden, biggest spend first, direction arrow from the
+// delta vs the previous window ("agent $148.00 · ↑61%").
+function usageRows(surfaces){
+  return (surfaces||[]).filter(function(s){return s.requests>0}).sort(function(a,b){return b.spentUsd-a.spentUsd}).map(function(s){
+    var arrow=s.direction==='up'?'↑':s.direction==='down'?'↓':'';
+    var delta=(s.deltaPct===null||s.deltaPct===undefined)?'':' '+(arrow?arrow+Math.abs(s.deltaPct)+'%':'·'+Math.round(s.deltaPct)+'%');
+    var tok=s.inputTokens+s.outputTokens;
+    tok=tok>=1000000?(tok/1000000).toFixed(1)+'M':tok>=1000?Math.round(tok/1000)+'k':String(tok);
+    return '<div class="surface"><b>'+s.surface+'</b> $'+(Number(s.spentUsd)||0).toFixed(2)+' · '+s.requests+' reqs · '+tok+' tok'+delta+'</div>';
+  }).join('')
+}
 async function load(){
   const key=$('#key').value.trim();if(!key)return;
   $('#load').disabled=true;
@@ -1157,6 +1179,15 @@ async function load(){
     $('#acct').textContent=(d.account.label||d.account.userId)+(d.account.wallet?(' · '+d.account.wallet):' · no payout wallet');
     $('#kicknote').textContent=d.kickbacksUsd?'accrued on routed traffic':'accrues on routed traffic';
     $('#out').classList.remove('hidden');
+    // Per-surface usage (C.2) — same key auth, window label honored, rows
+    // rebuilt on every load. Never a static render.
+    try{
+      const u=await fetch('/api/me/usage',{headers:{authorization:'Bearer '+key}});
+      if(!u.ok)throw new Error('usage unavailable');
+      const ud=await u.json();
+      $('#usage-window').textContent='last '+ud.window;
+      $('#usage').innerHTML=usageRows(ud.surfaces)||'No routed usage in this window.';
+    }catch(e){$('#usage').textContent='usage unavailable';}
     // Live routed-model catalog (public — no key needed for the list).
     try{
       const c=await fetch('/api/catalog');const cj=await c.json();
@@ -1169,6 +1200,7 @@ async function load(){
 $('#load').addEventListener('click',load);
 if($('#key').value)load();
 </script></div></body></html>`
+}
 
 // ---------------------------------------------------------------------------
 // The combined app.
@@ -1439,8 +1471,8 @@ app.get('/upto-bundle.js', async (c) => {
 })
 // The live per-user dashboard — registered BEFORE the operator mount so it wins
 // over the operator SPA's `*` catch-all (which served the token-gate here).
-app.get('/dashboard', (c) => c.html(DASHBOARD_HTML))
-app.get('/dashboard/', (c) => c.html(DASHBOARD_HTML))
+app.get('/dashboard', (c) => c.html(dashboardHtml()))
+app.get('/dashboard/', (c) => c.html(dashboardHtml()))
 app.get('/pricing', (c) =>
   c.html(
     PRICING_HTML(
