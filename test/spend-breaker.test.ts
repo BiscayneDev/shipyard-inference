@@ -13,7 +13,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { MAX_KEY_BUCKETS, MemorySpendTracker } from '../src/gateway/spend.js'
+import { MAX_KEY_BUCKETS, MAX_RATE_EVENTS_PER_KEY, MemorySpendTracker } from '../src/gateway/spend.js'
 import { candidate, mockProvider, model, staticProvider } from './helpers.js'
 import { createGatewayApp } from '../src/gateway/index.js'
 
@@ -272,5 +272,139 @@ test('startGateway rejects invalid per-key window cap config at load', async () 
   assert.throws(
     () => startGateway(cfg({ tracker: new MemorySpendTracker({ defaultCeilingUsd: 1 }), key: { ceilingUsd: 5, windowMs: 0 } })),
     /windowMs must be > 0/,
+  )
+})
+
+// --- Task A.2: per-minute rate ceiling (trailing-60s recorded spend) ---
+
+test('rate window sums trailing spend per key and drops events outside the window', async () => {
+  const tracker = new MemorySpendTracker({ defaultCeilingUsd: 100 })
+  const rateCap = { ceilingUsd: 5, windowMs: 60_000 }
+  tracker.recordRate!('sk-a', rateCap, 2)
+  tracker.recordRate!('sk-a', rateCap, 1.2)
+  tracker.recordRate!('sk-b', rateCap, 9)
+  assert.equal(tracker.rateSpent!('sk-a', rateCap), 3.2)
+  assert.equal(tracker.rateSpent!('sk-b', rateCap), 9)
+  // Short window rolls over: old events no longer count.
+  const shortCap = { ceilingUsd: 5, windowMs: 10 }
+  tracker.recordRate!('sk-c', shortCap, 4)
+  assert.equal(tracker.rateSpent!('sk-c', shortCap), 4)
+  await new Promise((r) => setTimeout(r, 20))
+  assert.equal(tracker.rateSpent!('sk-c', shortCap), 0)
+})
+
+test('rate cap allows a zero-cost estimate even with the window over its ceiling (a $0 bill is never refused)', () => {
+  // Unlike the per-key windowed budget (protected path), the rate cap has NO
+  // at-ceiling block for $0 traffic — free/zero-cost requests always pass.
+  const tracker = new MemorySpendTracker({ defaultCeilingUsd: 100 })
+  const rateCap = { ceilingUsd: 1, windowMs: 60_000 }
+  tracker.recordRate!('sk-free', rateCap, 9)
+  assert.equal(tracker.rateSpent!('sk-free', rateCap), 9)
+  assert.equal(tracker.checkRate!('sk-free', rateCap, 0), 'allow')
+  assert.equal(tracker.checkRate!('sk-free', rateCap, 0.5), 'block')
+})
+
+test('rate events are bounded per key (fixed-slot truncation — no unbounded lists)', () => {
+  const tracker = new MemorySpendTracker({ defaultCeilingUsd: 100 })
+  assert.ok(MAX_RATE_EVENTS_PER_KEY >= 2)
+  const rateCap = { ceilingUsd: Number.MAX_SAFE_INTEGER, windowMs: 60_000 }
+  for (let i = 0; i < MAX_RATE_EVENTS_PER_KEY + 10; i++) {
+    tracker.recordRate!('sk-flood', rateCap, 1)
+  }
+  assert.equal(tracker.rateSpent!('sk-flood', rateCap), MAX_RATE_EVENTS_PER_KEY)
+})
+
+test('a priced request is blocked with cap:"rate" when trailing-60s spend + estimate crosses the per-minute ceiling', async () => {
+  const tracker = new MemorySpendTracker({ defaultCeilingUsd: 100 })
+  const app = createGatewayApp({
+    candidates: [candidate('c', staticProvider('hello'), [model('m')])],
+    apiKeys: ['sk-rate'],
+    spend: { tracker, ratePerMinute: { ceilingUsd: 0.001 } },
+  })
+  const res = await app.request('/v1/chat/completions', {
+    method: 'POST',
+    headers: { authorization: 'Bearer sk-rate', 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'm', messages: [{ role: 'user', content: 'hi' }] }),
+  })
+  assert.equal(res.status, 402)
+  const body = (await res.json()) as { error: { cap?: string; limit?: number; spent?: number; windowed?: boolean } }
+  assert.equal(body.error.cap, 'rate')
+  assert.equal(body.error.limit, 0.001)
+  assert.ok(typeof body.error.spent === 'number', '402 body carries the trailing-60s spend')
+  assert.equal(body.error.windowed, undefined)
+})
+
+test('zero-priced traffic never trips the rate cap (free traffic rule)', async () => {
+  const tracker = new MemorySpendTracker({ defaultCeilingUsd: 100 })
+  const app = createGatewayApp({
+    candidates: [
+      candidate('c', staticProvider('free'), [model('m', { inputCostPerMTok: 0, outputCostPerMTok: 0 })]),
+    ],
+    apiKeys: ['sk-free'],
+    spend: { tracker, ratePerMinute: { ceilingUsd: 0.001 } },
+  })
+  const res = await app.request('/v1/chat/completions', {
+    method: 'POST',
+    headers: { authorization: 'Bearer sk-free', 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'm', messages: [{ role: 'user', content: 'hi' }] }),
+  })
+  assert.equal(res.status, 200, 'a $0 bill is never refused — free traffic passes the rate cap')
+})
+
+test('unestimateable requests fail OPEN on the rate cap (auto is never refused for rate)', async () => {
+  const tracker = new MemorySpendTracker({ defaultCeilingUsd: 100 })
+  const app = createGatewayApp({
+    candidates: [candidate('c', staticProvider('hello'), [model('m')])],
+    apiKeys: ['sk-auto'],
+    spend: { tracker, ratePerMinute: { ceilingUsd: 0.0001 } },
+  })
+  const res = await app.request('/v1/chat/completions', {
+    method: 'POST',
+    headers: { authorization: 'Bearer sk-auto', 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'auto', messages: [{ role: 'user', content: 'hi' }] }),
+  })
+  assert.equal(res.status, 200, 'estimate failure fails open on the rate cap — never refuse on estimate error')
+})
+
+test('completed billable cost accrues into the rate window and blocks the NEXT priced request', async () => {
+  const tracker = new MemorySpendTracker({ defaultCeilingUsd: 100 })
+  // Real-shaped provider: usage present, so a real cost is recorded at
+  // end-of-stream into the rate window.
+  const usageProvider = mockProvider(() => ({
+    content: 'hello',
+    toolCalls: [],
+    stopReason: 'end_turn',
+    usage: { inputTokens: 1000, outputTokens: 1000 },
+  }))
+  const app = createGatewayApp({
+    candidates: [
+      candidate('c', usageProvider, [model('m', { inputCostPerMTok: 1, outputCostPerMTok: 1 })]),
+    ],
+    apiKeys: ['sk-acc'],
+    spend: { tracker, ratePerMinute: { ceilingUsd: 0.005 } },
+  })
+  const call = () =>
+    app.request('/v1/chat/completions', {
+      method: 'POST',
+      headers: { authorization: 'Bearer sk-acc', 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'm', messages: [{ role: 'user', content: 'hi' }] }),
+    })
+  const first = await call()
+  assert.equal(first.status, 200)
+  await first.json() // fully consume the body — spend is recorded at end-of-stream
+  assert.ok(tracker.rateSpent!('sk-acc', { ceilingUsd: 0.005, windowMs: 60_000 }) > 0)
+  const second = await call()
+  assert.equal(second.status, 402)
+  const body = (await second.json()) as { error: { cap?: string } }
+  assert.equal(body.error.cap, 'rate')
+})
+
+test('startGateway rejects invalid ratePerMinute config at load', async () => {
+  const { startGateway } = await import('../src/gateway/serve.js')
+  type GatewayConfig = Parameters<typeof startGateway>[0]
+  const cfg = (spend: object): GatewayConfig => ({ spend } as unknown as GatewayConfig)
+  assert.throws(
+    () => startGateway(cfg({ tracker: new MemorySpendTracker({ defaultCeilingUsd: 1 }), ratePerMinute: { ceilingUsd: 0 } })),
+    /ratePerMinute\.ceilingUsd must be > 0/,
   )
 })

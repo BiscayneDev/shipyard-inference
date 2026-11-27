@@ -280,6 +280,16 @@ export interface SpendConfig {
    * cumulative ceiling above.
    */
   key?: { ceilingUsd: number; windowMs: number }
+  /**
+   * Optional per-minute rate ceiling (Hopscotch parity): a request is blocked
+   * with a 402 (body `cap: 'rate'`) when the key's trailing-60s recorded
+   * spend plus the incoming request's estimated billable cost crosses
+   * `ceilingUsd`. The window is fixed at 60 seconds. Free/zero-cost requests
+   * never trip it (a $0 bill is never refused), and requests whose cost
+   * cannot be estimated (`auto` routing, unpriced models) fail OPEN — an
+   * estimate failure never refuses traffic on this cap.
+   */
+  ratePerMinute?: { ceilingUsd: number }
 }
 
 /**

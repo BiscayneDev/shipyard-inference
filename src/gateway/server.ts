@@ -61,6 +61,8 @@ import type { UptoVerified, UptoSettlement } from './x402-upto.js'
 import { handleChannelClose } from './channel-close.js'
 import { classifyOutcome } from '../router/outcome.js'
 import { isCapable } from '../router/capabilities.js'
+import { resolveModelMetadata } from '../router/pricing.js'
+import { estimateCostUsd } from '../router/strategy.js'
 import type { RoutingHints } from '../types.js'
 import {
   anchorFromRoute,
@@ -101,6 +103,39 @@ function explicitModelHints(
     }
   }
   return undefined
+}
+
+/** Fixed window of the per-minute rate cap. */
+export const RATE_WINDOW_MS = 60_000
+
+/**
+ * Estimated billable cost of an incoming request from its requested model's
+ * declared pricing (the same input-token heuristic and default output cap the
+ * router's cost ranking uses). Returns null when the cost can't be estimated:
+ * `auto` routing, an unknown model, or an unpriced model.
+ *
+ * FAIL-OPEN CONTRACT: callers must treat null as "cannot refuse" on the rate
+ * cap — an estimate failure never becomes a refusal, and an estimate of $0
+ * never refuses either (a $0 bill is never blocked).
+ */
+export function estimateBillableCostUsd(config: GatewayConfig, body: OpenAIChatRequest): number | null {
+  try {
+    const requested = body?.model?.trim().toLowerCase()
+    if (!requested || requested === 'auto' || requested === 'shipyard-auto') return null
+    const params = openAIRequestToChatParams(body)
+    for (const candidate of config.candidates) {
+      for (const declared of candidate.models ?? []) {
+        if (declared.model.toLowerCase() !== requested) continue
+        const { meta, priced } = resolveModelMetadata(requested, declared, config.pricingOverrides)
+        if (!priced || !meta) return null
+        if (!Number.isFinite(meta.inputCostPerMTok) || !Number.isFinite(meta.outputCostPerMTok)) return null
+        return estimateCostUsd(meta, params)
+      }
+    }
+    return null
+  } catch {
+    return null
+  }
 }
 
 const TIERS = new Set(['economy', 'standard', 'frontier'])
@@ -940,6 +975,11 @@ export function createGatewayApp(config: GatewayConfig): Hono {
       if (keyWindowCap) {
         config.spend.tracker.recordKeyWindow?.(spendKey, keyWindowCap, costUsd)
       }
+      // Per-minute rate ceiling: the same cost rides the trailing-60s window.
+      const rateWindowCap = config.spend.ratePerMinute
+      if (rateWindowCap) {
+        config.spend.tracker.recordRate?.(spendKey, { ceilingUsd: rateWindowCap.ceilingUsd, windowMs: RATE_WINDOW_MS }, costUsd)
+      }
       const projectCap = config.spend.project
       if (projectCap) {
         config.spend.tracker.recordProject?.(projectCap.id ?? 'default', projectCap, costUsd)
@@ -958,6 +998,43 @@ export function createGatewayApp(config: GatewayConfig): Hono {
     if (bounded) c.header('x-shipyard-chat-attempt-limit', '3')
     if (!body || !Array.isArray(body.messages)) {
       return errorJson(c, 400, '`messages` is required', 'invalid_request_error')
+    }
+
+    // Per-minute rate ceiling: the incoming request's ESTIMATED cost against
+    // the key's trailing-60s recorded spend. Runs after the cheap
+    // estimate-free spend checks (those block the already-drained paths) and
+    // needs the parsed body — the estimate comes from the requested model's
+    // declared pricing.
+    const rateCap = config.spend?.ratePerMinute
+    if (config.spend && spendKey && rateCap) {
+      const estimate = estimateBillableCostUsd(config, body)
+      // DECISION: fail OPEN on the rate cap. An unestimateable request (auto
+      // routing, unknown / unpriced model → null) is never refused for rate,
+      // and a $0 estimate never refuses either — only a KNOWN billable cost
+      // can trip this cap. Free traffic always gets through.
+      const rateWindow = { ceilingUsd: rateCap.ceilingUsd, windowMs: RATE_WINDOW_MS }
+      if (
+        estimate !== null &&
+        estimate > 0 &&
+        config.spend.tracker.checkRate?.(spendKey, rateWindow, estimate) === 'block'
+      ) {
+        return c.json(
+          {
+            error: {
+              message:
+                'Per-minute spend ceiling exceeded. Wait for the window to roll over, or lower request cost.',
+              type: 'spend_ceiling_exceeded',
+              code: null,
+              param: null,
+              cap: 'rate',
+              spent: config.spend.tracker.rateSpent?.(spendKey, rateWindow) ?? 0,
+              limit: rateCap.ceilingUsd,
+              ...(config.spend.topUpUrl ? { topUpUrl: config.spend.topUpUrl } : {}),
+            },
+          },
+          402,
+        )
+      }
     }
 
     // Balance drawdown pre-flight: a wallet-bound key must hold a positive

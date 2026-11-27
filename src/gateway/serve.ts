@@ -30,6 +30,12 @@ export function startGateway(config: GatewayConfig): RunningGateway {
       throw new Error(`invalid gateway config: spend.key.windowMs must be > 0 (got ${keyWindowCap.windowMs})`)
     }
   }
+  const rateCap = config.spend?.ratePerMinute
+  if (rateCap) {
+    if (!(rateCap.ceilingUsd > 0)) {
+      throw new Error(`invalid gateway config: spend.ratePerMinute.ceilingUsd must be > 0 (got ${rateCap.ceilingUsd})`)
+    }
+  }
   const app = createGatewayApp(config)
   const port = config.port ?? 8787
   const server = serve({ fetch: app.fetch, port })
