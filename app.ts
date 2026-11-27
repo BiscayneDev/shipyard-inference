@@ -87,6 +87,10 @@ import {
   createOperatorConsole,
   parseWindowMs,
 } from './dist/operator/index.js'
+// Request-ID lookup operator wiring — same module instance the gateway mount
+// uses (dist/gateway/index.js → server.js → requests.js), so setting the tokens
+// here closes the loop for the deployed appliance.
+import { setRequestLookupOperatorTokens } from './dist/gateway/requests.js'
 // Landing page HTML, generated from public/index.html by scripts/build-web.mjs.
 import { LANDING_HTML } from './landing.generated.js'
 // Manifesto page HTML, generated from public/manifesto.html by scripts/build-web.mjs.
@@ -108,6 +112,13 @@ const OPERATOR_TOKENS = (process.env.SHIPYARD_OPERATOR_TOKEN ?? '')
   .split(',')
   .map((s) => s.trim())
   .filter(Boolean)
+
+// Request-ID lookup (B.1): the operator console and the gateway share ONE
+// appliance process, so pass the production operator tokens straight through —
+// the exact source the operator api router uses (`OPERATOR_TOKENS` above).
+// Guarded: an empty list leaves the operator lookup path closed (never
+// fail-open); a key can still always look up its own requests.
+if (OPERATOR_TOKENS.length > 0) setRequestLookupOperatorTokens(OPERATOR_TOKENS)
 
 // Self-serve key creation is closed unless SHIPYARD_SELF_SERVE_KEYS=on.
 // Closed: no new keys without the operator token; existing keys keep working.
@@ -1370,6 +1381,10 @@ ${rows}${hasLocal ? '\n      <tr><td class="mono">local / ollama</td><td><span c
 <div class="card">
   <strong>Settlement</strong> <span class="muted">— USDC on Solana, over x402</span>
   <p class="note">Each request settles independently — no float, no invoice, no "Stripe, coming soon." Watch every cent land in real time on the <a href="/dashboard/">live dashboard</a>, or track your own key on the <a href="/me">usage &amp; ledger</a> page.</p>
+</div>
+<div class="card">
+  <strong>Zero data retention</strong> <span class="muted">— metadata is all we keep</span>
+  <p class="note">Every request leaves exactly one record: model, provider, tier, token counts, cost, billing outcome, and timings (time-to-first-token, duration). That's it. <strong>The prompt text, the completion, and request/response bodies are never stored</strong> — not in usage telemetry, not in the console feed, nowhere. Retention is a bounded ring: 5,000 entries over 24 hours, then gone. The guarantee is tested, not promised — the zero-retention contract is asserted in the gateway's own test suite (see <code>docs/zdr.md</code>), and any request is auditably retrievable by id at <code>GET /v1/requests/:id</code>.</p>
 </div>
 <p class="note" style="opacity:.75">Coming later: earn on the wait — sponsored placements on agent idle time. <a href="/advertise">Advertiser? Get in early →</a></p>
 </div></body></html>`
