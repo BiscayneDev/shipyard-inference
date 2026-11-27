@@ -1,0 +1,80 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Shipyard Inference API",
+    "version": "0.21.1",
+    "description": "OpenAI-compatible inference gateway with cost-aware routing and per-call USDC settlement over x402 on Solana. 0% gateway markup. Base URL: https://shipyard-inference.vercel.app. Agent procedure: /agents.md. Pause state: /portal/ returns 503 and self-serve key creation is closed; existing keys keep working."
+  },
+  "servers": [{ "url": "https://shipyard-inference.vercel.app" }],
+  "paths": {
+    "/v1/models": {
+      "get": {
+        "summary": "List routable models (public, read-only)",
+        "description": "No API key required. Used by SDKs and IDEs for capability preflight.",
+        "responses": {
+          "200": { "description": "OpenAI-style model list", "content": { "application/json": { "example": { "object": "list", "data": [{ "id": "auto", "object": "model", "created": 0, "owned_by": "shipyard" }] } } } }
+        }
+      }
+    },
+    "/v1/chat/completions": {
+      "post": {
+        "summary": "Chat completion with cost-aware routing",
+        "description": "Send model: \"auto\" to tier down and fail over. Without an API key, returns 402 with an x402 upto USDC/Solana challenge; settle and retry with X-PAYMENT.",
+        "parameters": [{ "name": "X-PAYMENT", "in": "header", "required": false, "schema": { "type": "string" }, "description": "Signed x402 payment payload" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["model", "messages"], "properties": { "model": { "type": "string", "example": "auto" }, "messages": { "type": "array", "items": { "type": "object" } }, "stream": { "type": "boolean" } } } } } },
+        "responses": {
+          "200": { "description": "Completion" },
+          "401": { "description": "invalid_key" },
+          "402": { "description": "payment_required / insufficient_balance / key_ceiling_reached; x402 challenge in `accepts` and the `payment-required` header" },
+          "429": { "description": "rate_limited" }
+        }
+      }
+    },
+    "/v1/messages": {
+      "post": {
+        "summary": "Anthropic Messages-compatible inference",
+        "responses": { "200": { "description": "Message response" }, "402": { "description": "payment_required" } }
+      }
+    },
+    "/v1/topup": {
+      "get": { "summary": "x402 discovery challenge (keyless)" },
+      "post": {
+        "summary": "Fund a wallet-bound key's credit balance with USDC via x402",
+        "requestBody": { "content": { "application/json": { "schema": { "type": "object", "properties": { "amountUsd": { "type": "number", "minimum": 0.01, "maximum": 1000 } } } } } },
+        "responses": { "200": { "description": "Balance credited" }, "402": { "description": "payment_required: settle the challenge with X-PAYMENT" }, "403": { "description": "wallet_key_required" } }
+      }
+    },
+    "/v1/keys/wallet/challenge": {
+      "get": { "summary": "Get a nonce and message to sign for wallet key issuance", "parameters": [{ "name": "pubkey", "in": "query", "required": true, "schema": { "type": "string" } }] }
+    },
+    "/v1/keys/wallet": {
+      "post": {
+        "summary": "Mint a key from an Ed25519 wallet signature",
+        "requestBody": { "content": { "application/json": { "schema": { "type": "object", "required": ["pubkey", "nonce", "signature"], "properties": { "pubkey": { "type": "string" }, "nonce": { "type": "string" }, "signature": { "type": "string" } } } } } },
+        "responses": { "200": { "description": "Key issued (shown once)" }, "501": { "description": "not_supported on this deployment" } }
+      }
+    },
+    "/v1/channels/close": {
+      "post": { "summary": "Close a payment channel and settle the accumulated draw on-chain", "responses": { "200": { "description": "Settled" }, "404": { "description": "no_channel" } } }
+    },
+    "/v1/requests/{id}": {
+      "get": { "summary": "Metadata-only record for a request id", "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }] }
+    },
+    "/api/owner/keys": {
+      "post": { "summary": "Operator-issued key with a configured project cap (operator bearer required)" }
+    },
+    "/api/keys": {
+      "post": { "summary": "Self-serve key issuance — currently closed", "responses": { "403": { "description": "self_serve_closed" } } }
+    },
+    "/portal/": {
+      "get": { "summary": "Chat portal — paused", "responses": { "503": { "description": "portal_paused; do not poll" } } }
+    },
+    "/llms.txt": { "get": { "summary": "Agent discovery index" } },
+    "/agents.md": { "get": { "summary": "Idempotent agent connection procedure and error contract" } },
+    "/agents-snippet.md": { "get": { "summary": "Paste-in block for AGENTS.md / CLAUDE.md" } },
+    "/SKILL.md": { "get": { "summary": "Agent Skills manifest" } },
+    "/pricing.md": { "get": { "summary": "Model rates, spend ceilings, settlement math" } },
+    "/compare.md": { "get": { "summary": "Sourced provider comparison" } },
+    "/docs/quickstart.md": { "get": { "summary": "Two-line switch for SDKs and IDEs" } }
+  }
+}

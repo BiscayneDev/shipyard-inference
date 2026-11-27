@@ -97,6 +97,9 @@ import { LANDING_HTML } from './landing.generated.js'
 import { MANIFESTO_HTML } from './manifesto.generated.js'
 // Sign-in page HTML, generated from public/login.html by scripts/build-web.mjs.
 import { LOGIN_HTML } from './login.generated.js'
+// Agent-discoverable text/HTML routes, generated from public/agent-docs/** by
+// scripts/build-web.mjs (same pattern as the landing/manifesto/login pages).
+import { AGENT_DOCS } from './agent-docs.generated.js'
 import { siteAuth } from './src/site-auth/routes.js'
 
 // ---------------------------------------------------------------------------
@@ -1741,6 +1744,17 @@ app.patch('/api/dev/keys/:id', async (c) => {
 // middleware so listing/creating a campaign doesn't replay telemetry.
 const IMPRESSIONS_PER_BLOCK = 1000
 app.get('/advertise', (c) => c.html(ADVERTISE_HTML))
+
+// Agent-discoverable surface — /llms.txt, /agents.md, /SKILL.md, .md twins,
+// /compare, /docs/quickstart, /robots.txt, /sitemap.xml, /openapi.json.
+// Registered before the operator mount so its catch-all cannot swallow them.
+// Bodies and content types come from agent-docs.generated.ts (build:web).
+for (const [docPath, doc] of Object.entries(AGENT_DOCS)) {
+  app.get(docPath, (c) =>
+    c.body(doc.body, 200, { 'content-type': doc.contentType, 'cache-control': 'public, max-age=300' }),
+  )
+}
+
 // Live inventory = funded (active) campaigns only — pending ones aren't serving.
 app.get('/api/campaigns', async (c) => {
   await ensureCampaigns()
@@ -1999,7 +2013,7 @@ const portalMount = new _Hono()
 // API paths resolve under the mount instead of the site root.
 // Temporary portal-only hold. This runs before importing the shared-store
 // example application. Restore only after its owner boundaries are fixed.
-portalMount.all('*', c => c.json({ error: 'The chat portal is temporarily paused for a security update' }, 503))
+portalMount.all('*', c => c.json({ error: 'The chat portal is temporarily paused for a security update', code: 'portal_paused' }, 503))
 app.route('/portal', portalMount)
 
 app.route('/', operator)
