@@ -868,11 +868,8 @@ export function createGatewayApp(config: GatewayConfig): Hono {
         keyWindowCap &&
         config.spend.tracker.checkKeyWindow?.(spendKey, keyWindowCap, estimate) === 'block'
       ) {
-        const info =
-          config.spend.tracker.keyWindowInfo?.(spendKey, keyWindowCap) ?? {
-            spent: config.spend.tracker.spent(spendKey),
-            resetsAt: Date.now() + keyWindowCap.windowMs,
-          }
+        const info: { spent: number; resetsAt?: number } =
+          config.spend.tracker.keyWindowInfo?.(spendKey, keyWindowCap) ?? { spent: 0 }
         return c.json(
           {
             error: {
@@ -882,9 +879,15 @@ export function createGatewayApp(config: GatewayConfig): Hono {
               code: null,
               param: null,
               cap: 'key',
+              // Discriminator: the cumulative per-key 402 below also says
+              // cap:'key' — this flag tells consumers the body is WINDOWED.
+              windowed: true,
+              // A tracker without keyWindowInfo has no window bucket to read:
+              // report 0 honestly rather than its CUMULATIVE spend, and omit
+              // resetsAt rather than fabricate one it cannot know.
               spent: info.spent,
               limit: keyWindowCap.ceilingUsd,
-              resetsAt: info.resetsAt,
+              ...(info.resetsAt !== undefined ? { resetsAt: info.resetsAt } : {}),
               ...(config.spend.topUpUrl ? { topUpUrl: config.spend.topUpUrl } : {}),
             },
           },

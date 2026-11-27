@@ -13,7 +13,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { MemorySpendTracker } from '../src/gateway/spend.js'
+import { MAX_KEY_BUCKETS, MemorySpendTracker } from '../src/gateway/spend.js'
 import { candidate, mockProvider, model, staticProvider } from './helpers.js'
 import { createGatewayApp } from '../src/gateway/index.js'
 
@@ -164,7 +164,102 @@ test('completed request cost is recorded into the key window (end-of-stream)', a
   )
 })
 
-// --- Set 2 tests (temporarily lifted for the Set 1 commit) ---
+// --- Window discriminator + bounded buckets (A.1 follow-ups) ---
+
+test('the windowed 402 carries windowed:true so consumers can tell it from the cumulative 402', async () => {
+  const tracker = new MemorySpendTracker({ defaultCeilingUsd: 100 })
+  const app = createGatewayApp({
+    candidates: [candidate('c', staticProvider('hello'), [model('m')])],
+    apiKeys: ['sk-windowed'],
+    spend: { tracker, key: keyCap },
+  })
+  tracker.recordKeyWindow!('sk-windowed', keyCap, 5.2)
+  const res = await app.request('/v1/chat/completions', {
+    method: 'POST',
+    headers: { authorization: 'Bearer sk-windowed', 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'm', messages: [{ role: 'user', content: 'hi' }] }),
+  })
+  assert.equal(res.status, 402)
+  const body = (await res.json()) as { error: { cap?: string; windowed?: boolean; limit?: number; resetsAt?: number } }
+  assert.equal(body.error.cap, 'key')
+  assert.equal(body.error.windowed, true)
+  assert.equal(body.error.limit, 5)
+  assert.ok(typeof body.error.resetsAt === 'number', 'real tracker state knows the true resetsAt')
+})
+
+test('the cumulative 402 is NOT windowed (no windowed/limit/resetsAt fields)', async () => {
+  const tracker = new MemorySpendTracker({ defaultCeilingUsd: 5 })
+  const app = createGatewayApp({
+    candidates: [candidate('c', staticProvider('hello'), [model('m')])],
+    apiKeys: ['sk-cumulative'],
+    spend: { tracker, key: keyCap },
+  })
+  // Window spend is below the ceiling; the CUMULATIVE spend crosses its own.
+  tracker.recordKeyWindow!('sk-cumulative', keyCap, 1)
+  tracker.record('sk-cumulative', 5)
+  const res = await app.request('/v1/chat/completions', {
+    method: 'POST',
+    headers: { authorization: 'Bearer sk-cumulative', 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'm', messages: [{ role: 'user', content: 'hi' }] }),
+  })
+  assert.equal(res.status, 402)
+  const body = (await res.json()) as { error: { cap?: string; windowed?: boolean; limit?: number; resetsAt?: number; spentUsd?: number } }
+  assert.equal(body.error.cap, 'key')
+  assert.equal(body.error.windowed, undefined)
+  assert.equal(body.error.limit, undefined)
+  assert.equal(body.error.resetsAt, undefined)
+  assert.ok(typeof body.error.spentUsd === 'number')
+})
+
+test('a tracker without keyWindowInfo surfaces an honest dead-path 402 (spent 0, no fabricated resetsAt)', async () => {
+  // Windowed check capable, projection NOT — e.g. a tracker forwarding to a
+  // remote meter. The gateway must neither lie about resetsAt nor report the
+  // CUMULATIVE spend under a windowed body.
+  const tracker = {
+    check: () => 'allow',
+    record: () => {},
+    spent: (key: string) => (key === 'sk-drained' ? 9 : 0),
+    reset: () => {},
+    checkKeyWindow: () => 'block',
+  }
+  const app = createGatewayApp({
+    candidates: [candidate('c', staticProvider('hello'), [model('m')])],
+    apiKeys: ['sk-drained'],
+    spend: { tracker: tracker as never, key: keyCap },
+  })
+  const res = await app.request('/v1/chat/completions', {
+    method: 'POST',
+    headers: { authorization: 'Bearer sk-drained', 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'm', messages: [{ role: 'user', content: 'hi' }] }),
+  })
+  assert.equal(res.status, 402)
+  const body = (await res.json()) as { error: { cap?: string; windowed?: boolean; spent?: number; limit?: number; resetsAt?: number } }
+  assert.equal(body.error.cap, 'key')
+  assert.equal(body.error.windowed, true)
+  assert.equal(body.error.spent, 0, 'no window bucket exists — never report cumulative spend as windowed')
+  assert.equal(body.error.limit, keyCap.ceilingUsd)
+  assert.equal(body.error.resetsAt, undefined, 'never fabricate a reset time the tracker cannot know')
+})
+
+test('keyBuckets evict FIFO past MAX_KEY_BUCKETS (unvalidated bearer keys can be attacker-controlled)', () => {
+  const tracker = new MemorySpendTracker({ defaultCeilingUsd: 100 })
+  assert.ok(MAX_KEY_BUCKETS >= 2)
+  // The OLDEST bucket exists first, then exactly MAX_KEY_BUCKETS more keys.
+  tracker.recordKeyWindow!('sk-oldest', keyCap, 3)
+  for (let i = 0; i < MAX_KEY_BUCKETS; i++) {
+    tracker.recordKeyWindow!(`sk-flood-${i}`, keyCap, 0.001)
+  }
+  // The oldest bucket was evicted — its window state is gone.
+  assert.equal(tracker.keyWindowInfo!('sk-oldest', keyCap).spent, 0)
+  // The newest bucket is intact.
+  assert.ok(
+    tracker.keyWindowInfo!(`sk-flood-${MAX_KEY_BUCKETS - 1}`, keyCap).spent > 0,
+    'the newest key keeps its windowed spend',
+  )
+  // Long-gone keys losing their window state never blocks active traffic.
+  assert.equal(tracker.checkKeyWindow!(`sk-flood-${MAX_KEY_BUCKETS - 1}`, keyCap, 0), 'allow')
+})
+
 
 test('startGateway rejects invalid per-key window cap config at load', async () => {
   const { startGateway } = await import('../src/gateway/serve.js')

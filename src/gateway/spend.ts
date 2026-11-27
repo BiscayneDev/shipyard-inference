@@ -82,6 +82,9 @@ export interface SpendTracker {
   setCeiling?(key: string, ceilingUsd: number): void
 }
 
+/** Hard cap on tracked per-key window buckets (see keyBuckets bounds note). */
+export const MAX_KEY_BUCKETS = 10_000
+
 export class MemorySpendTracker implements SpendTracker {
   private readonly opts: SpendTrackerOptions
   private readonly spentByKey = new Map<string, number>()
@@ -189,6 +192,14 @@ export class MemorySpendTracker implements SpendTracker {
   // bucket starts at the key's first recorded spend and rolls over once
   // `windowMs` has elapsed — spent returns to 0, block lifts, `resetsAt` is
   // windowStart + windowMs (portal renders "$15.20 / $18.00, resets at …").
+  //
+  // BOUNDS: unlike projectBuckets (operator-controlled ids), keys here can be
+  // UNVALIDATED bearer strings (auth-disabled / bootstrapAuth modes), so an
+  // attacker can mint endless buckets. The map therefore caps at
+  // MAX_KEY_BUCKETS with FIFO eviction — the OLDEST-inserted bucket is
+  // dropped when a new one arrives at capacity (plain insertion order; no
+  // recency bookkeeping). Long-gone keys losing their window state is the
+  // safe direction: they just start a fresh window on their next request.
   private readonly keyBuckets = new Map<
     string,
     { amount: number; windowStart: number }
@@ -231,7 +242,15 @@ export class MemorySpendTracker implements SpendTracker {
     if (actualCostUsd <= 0) return
     const b = this.keyBuckets.get(key)
     if (b && Date.now() - b.windowStart < cap.windowMs) b.amount += actualCostUsd
-    else this.keyBuckets.set(key, { amount: actualCostUsd, windowStart: Date.now() })
+    else {
+      // Bounded insertion: at capacity, evict the OLDEST-inserted bucket
+      // (Map iteration order = insertion order) before creating a new one.
+      if (!b && this.keyBuckets.size >= MAX_KEY_BUCKETS) {
+        const oldest = this.keyBuckets.keys().next().value
+        if (oldest !== undefined) this.keyBuckets.delete(oldest)
+      }
+      this.keyBuckets.set(key, { amount: actualCostUsd, windowStart: Date.now() })
+    }
   }
 
   keyWindowInfo(
