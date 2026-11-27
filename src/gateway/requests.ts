@@ -12,7 +12,8 @@
  *
  * Bounds (~5k records / 24h): `REQUEST_RING_MAX` / `REQUEST_TTL_MS`, with a
  * smaller deployment knob via `config.requestLookup`. The ring is per-app
- * (fresh in `createGatewayApp`) and eviction/pruning are O(1) amortized —
+ * (fresh in `createGatewayApp`); lookup is O(1), TTL pruning walks the ring
+ * on insert (O(n) per add — fine at 5k, revisit if the cap grows).
  * a record dropped by the ring 404s on lookup, never a 500.
  *
  * Auth: a bearer key sees only its own requests (records are owned by the
@@ -123,10 +124,10 @@ export function setRequestLookupOperatorTokens(tokens: string[]): void {
 
 /** True when the presented bearer is a configured operator token. */
 export function isRequestLookupOperator(authHeader: string | undefined): boolean {
-  return (
-    requestLookupState.operatorTokens.length > 0 &&
-    checkBearer(requestLookupState.operatorTokens, authHeader)
-  )
+  // Read the token list ONCE: a mid-flight rotation to [] must not tear
+  // between the length guard and the check (checkBearer([], …) is permissive).
+  const tokens = requestLookupState.operatorTokens
+  return tokens.length > 0 && checkBearer(tokens, authHeader)
 }
 
 /**
