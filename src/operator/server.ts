@@ -5,6 +5,7 @@ import { Hono } from 'hono'
 import type { Context } from 'hono'
 import { cors } from 'hono/cors'
 import { checkBearer } from '../gateway/auth.js'
+import { setSpendPaused, spendPauseState } from '../gateway/spend-pause.js'
 import { MemoryApiKeyStore, type ApiKeyIssueInput, type ApiKeyStore } from '../gateway/keys.js'
 import { probeHardware, ladderForHardware } from '../connect/hardware.js'
 import { CATALOG } from '../catalog/models.js'
@@ -210,6 +211,25 @@ export function createOperatorConsole(opts: OperatorConsoleOptions): Hono {
     const revoked = await keyStore.revoke(key)
     if (!revoked) return c.json({ error: 'key not found' }, 404)
     return c.json({ revoked: true })
+  })
+
+  // --- operator pause-all spending kill switch (A.4) -----------------------
+  // Owner-only toggle on the token-gated api router (mirrors the sibling key
+  // routes). The flag lives in the shared operator/gateway state module the
+  // inference gateway reads before its spend checks.
+  api.get('/spend/pause', (c) => c.json({ paused: spendPauseState.paused }))
+  api.post('/spend/pause', async (c) => {
+    let body: { paused?: unknown }
+    try {
+      body = (await c.req.json()) as { paused?: unknown }
+    } catch {
+      return c.json({ error: 'invalid JSON body' }, 400)
+    }
+    if (typeof body?.paused !== 'boolean') {
+      return c.json({ error: '`paused` must be a boolean' }, 400)
+    }
+    setSpendPaused(body.paused)
+    return c.json({ paused: spendPauseState.paused })
   })
 
   app.route('/api', api)

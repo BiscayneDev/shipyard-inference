@@ -63,6 +63,7 @@ import { classifyOutcome } from '../router/outcome.js'
 import { isCapable } from '../router/capabilities.js'
 import { resolveModelMetadata } from '../router/pricing.js'
 import { estimateCostUsd } from '../router/strategy.js'
+import { spendPauseState } from './spend-pause.js'
 import type { RoutingHints } from '../types.js'
 import {
   anchorFromRoute,
@@ -927,6 +928,48 @@ export function createGatewayApp(config: GatewayConfig): Hono {
     }
     const upto = auth.upto
 
+    // Body is parsed EARLY (A.4): the operator pause gate needs the parsed
+    // body to tell billable from free traffic, and the pause must run BEFORE
+    // the spend checks below.
+    let body: OpenAIChatRequest
+    try {
+      body = (await c.req.json()) as OpenAIChatRequest
+    } catch {
+      return errorJson(c, 400, 'Invalid JSON body', 'invalid_request_error')
+    }
+    const bounded = body?.shipyard?.no_fallback === true
+    if (body?.shipyard?.no_fallback !== undefined && typeof body.shipyard.no_fallback !== 'boolean') return errorJson(c, 400, 'no_fallback must be boolean', 'invalid_request_error')
+    if (bounded && (body.stream || (typeof config.autoTier !== 'function' || !(config.autoTier as { supportsNoFallback?: boolean }).supportsNoFallback) || (config.guardrails && !config.guardrails.provider.decideOnce))) return errorJson(c, 400, 'Bounded non-streaming chat is unsupported by this configuration', 'invalid_request_error')
+    if (bounded) c.header('x-shipyard-chat-attempt-limit', '3')
+    if (!body || !Array.isArray(body.messages)) {
+      return errorJson(c, 400, '`messages` is required', 'invalid_request_error')
+    }
+
+    // Operator pause-all (A.4): runs AFTER auth (unauthenticated callers get
+    // 401, never the pause body) and BEFORE every spend check (a paused
+    // gateway refuses regardless of ceilings). Only a KNOWN billable request
+    // (estimated cost > 0 from declared pricing) is refused — free/zero-cost
+    // traffic still passes, and unestimateable traffic fails OPEN exactly
+    // like the rate cap (a $0 bill is never refused; auto is never paused).
+    // Outcome semantics: rejected_pre_flight — zero attempts, cost $0.
+    if (spendPauseState.paused) {
+      const estimate = estimateBillableCostUsd(config, body)
+      if (estimate !== null && estimate > 0) {
+        return c.json(
+          {
+            error: {
+              message: 'All spending is paused by the operator. Free ($0) traffic is still served.',
+              type: 'spending_paused',
+              code: null,
+              param: null,
+              cap: 'paused',
+            },
+          },
+          503,
+        )
+      }
+    }
+
     // Per-project daily cap (keyed requests whose project has a cap).
     const capProjectId = auth.account?.projectId
     const overCap = await overProjectCap(config.projectCaps, capProjectId)
@@ -1062,20 +1105,6 @@ export function createGatewayApp(config: GatewayConfig): Hono {
       if (projectCap) {
         config.spend.tracker.recordProject?.(projectCap.id ?? 'default', projectCap, costUsd)
       }
-    }
-
-    let body: OpenAIChatRequest
-    try {
-      body = (await c.req.json()) as OpenAIChatRequest
-    } catch {
-      return errorJson(c, 400, 'Invalid JSON body', 'invalid_request_error')
-    }
-    const bounded = body?.shipyard?.no_fallback === true
-    if (body?.shipyard?.no_fallback !== undefined && typeof body.shipyard.no_fallback !== 'boolean') return errorJson(c, 400, 'no_fallback must be boolean', 'invalid_request_error')
-    if (bounded && (body.stream || (typeof config.autoTier !== 'function' || !(config.autoTier as { supportsNoFallback?: boolean }).supportsNoFallback) || (config.guardrails && !config.guardrails.provider.decideOnce))) return errorJson(c, 400, 'Bounded non-streaming chat is unsupported by this configuration', 'invalid_request_error')
-    if (bounded) c.header('x-shipyard-chat-attempt-limit', '3')
-    if (!body || !Array.isArray(body.messages)) {
-      return errorJson(c, 400, '`messages` is required', 'invalid_request_error')
     }
 
     // Per-minute rate ceiling: the incoming request's ESTIMATED cost against
