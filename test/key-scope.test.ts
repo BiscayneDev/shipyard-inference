@@ -20,6 +20,7 @@ import { NoCapableModelError } from '../src/router/errors.js'
 import { ProviderHealthTracker } from '../src/router/health.js'
 import { candidate, model, staticProvider } from './helpers.js'
 import { createGatewayApp } from '../src/gateway/index.js'
+import { buildRoutingParams } from '../src/gateway/server.js'
 
 /** Fresh static providers per test (call counts would otherwise leak across tests). */
 function freshProviders() {
@@ -286,4 +287,36 @@ test('allowedModels restricts AUTO selection to the allowed model even when a pr
   })
   assert.equal(res.status, 200)
   assert.equal(res.headers.get('x-shipyard-model'), 'gemini-x')
+})
+
+// --- FIX (A.4 spec-gap review): keyScope survives a pin (merge, don't clobber) ---
+//
+// buildRoutingParams used to REPLACE routingHints with the pin's explicit
+// hints, dropping the keyScope filter just installed a few lines above. The
+// pre-flight 403 catches known out-of-scope pins, but defense-in-depth
+// requires the router's scope filter to stay armed even if that refusal ever
+// misses: the pin must ride ALONGSIDE the keyScope, never instead of it.
+
+test('buildRoutingParams: a pinned in-scope model keeps the keyScope hint in routing hints (merged, not clobbered)', async () => {
+  const { google } = freshProviders()
+  const config = {
+    candidates: [candidate('google', google, [model('gemini-x')])],
+    conversationAnchor: undefined,
+  } as unknown as Parameters<typeof buildRoutingParams>[0]
+  const account = {
+    userId: 'u-pin-merge',
+    allowedProviders: ['google'],
+  } as unknown as Parameters<typeof buildRoutingParams>[3]
+  const params = await buildRoutingParams(
+    config,
+    { model: 'gemini-x', messages: [{ role: 'user', content: 'hi' }] } as Parameters<typeof buildRoutingParams>[1],
+    () => undefined,
+    account,
+  )
+  assert.equal(params.routingHints?.pin?.provider, 'google', 'the pin is preserved exactly')
+  assert.deepEqual(
+    params.routingHints?.keyScope,
+    { providers: ['google'] },
+    'the keyScope hint survives alongside the explicit pin',
+  )
 })

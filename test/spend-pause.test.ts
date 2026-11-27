@@ -141,3 +141,64 @@ test('unpausing restores normal routing', async () => {
   const resumed = await app.request('/v1/chat/completions', chatReq('sk-resume', {}))
   assert.equal(resumed.status, 200)
 })
+
+// --- FIX (A.4 spec-gap review): the pause FAILS CLOSED on unestimateable traffic ---
+//
+// The rate cap keeps its spec'd fail-OPEN on null (a throttle is only a
+// guardrail; a false block is worse). The pause is the OPPOSITE: it is the
+// operator's kill switch, and a false allow defeats its purpose — `auto`
+// requests route to priced models and record real spend, exactly the traffic
+// the switch exists to stop. So while paused, ONLY an estimate of exactly $0
+// (priced-free, e.g. an Ollama-only ladder) passes; null (auto / unknown /
+// unpriced) BLOCKS with the paused body.
+
+test('the pause fails CLOSED: a paused gateway refuses model:"auto" that would route to a PRICED candidate', async () => {
+  setSpendPaused(true)
+  const app = createGatewayApp({
+    candidates: [candidate('c', staticProvider('hello'), [model('m')])],
+    apiKeys: ['sk-auto'],
+  })
+  const res = await app.request('/v1/chat/completions', chatReq('sk-auto', { model: 'auto' }))
+  assert.equal(res.status, 503, 'unestimateable-but-billable traffic is blocked while paused')
+  const body = (await res.json()) as { error?: { cap?: string } }
+  assert.equal(body.error?.cap, 'paused')
+})
+
+test('the pause fails CLOSED on unknown/unpriced models too (null estimate blocks while paused)', async () => {
+  setSpendPaused(true)
+  const app = createGatewayApp({
+    candidates: [candidate('c', staticProvider('hello'), [model('m')])],
+    apiKeys: ['sk-unknown'],
+  })
+  const res = await app.request('/v1/chat/completions', chatReq('sk-unknown', { model: 'never-heard-of' }))
+  assert.equal(res.status, 503)
+  const body = (await res.json()) as { error?: { cap?: string } }
+  assert.equal(body.error?.cap, 'paused')
+})
+
+test('the pause still passes a genuinely zero-cost path while paused (priced at $0)', async () => {
+  setSpendPaused(true)
+  const app = createGatewayApp({
+    // An Ollama-style local ladder: explicitly priced at $0, named (not auto)
+    // so the estimate resolves to exactly 0 rather than null.
+    candidates: [
+      candidate('ollama', staticProvider('local'), [model('llama-local', { inputCostPerMTok: 0, outputCostPerMTok: 0 })]),
+    ],
+    apiKeys: ['sk-local'],
+  })
+  const res = await app.request('/v1/chat/completions', chatReq('sk-local', { model: 'llama-local' }))
+  assert.equal(res.status, 200, 'the only $0-priced path the pause defends is a RESOLVED $0 estimate')
+})
+
+test('unpausing restores auto routing that the fail-closed pause had blocked', async () => {
+  const app = createGatewayApp({
+    candidates: [candidate('c', staticProvider('hello'), [model('m')])],
+    apiKeys: ['sk-resume-auto'],
+  })
+  setSpendPaused(true)
+  const paused = await app.request('/v1/chat/completions', chatReq('sk-resume-auto', { model: 'auto' }))
+  assert.equal(paused.status, 503)
+  setSpendPaused(false)
+  const resumed = await app.request('/v1/chat/completions', chatReq('sk-resume-auto', { model: 'auto' }))
+  assert.equal(resumed.status, 200)
+})

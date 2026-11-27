@@ -63,7 +63,14 @@ import { classifyOutcome } from '../router/outcome.js'
 import { isCapable } from '../router/capabilities.js'
 import { resolveModelMetadata } from '../router/pricing.js'
 import { estimateCostUsd } from '../router/strategy.js'
-import { spendPauseState } from './spend-pause.js'
+import {
+  RATE_WINDOW_MS,
+  evaluateRateCap,
+  evaluateSpendPause,
+  keyScopeViolationBody,
+  pinHintsPreservingKeyScope,
+} from './billable-gates.js'
+export { RATE_WINDOW_MS } from './billable-gates.js'
 import type { RoutingHints } from '../types.js'
 import {
   anchorFromRoute,
@@ -106,28 +113,46 @@ function explicitModelHints(
   return undefined
 }
 
-/** Fixed window of the per-minute rate cap. */
-export const RATE_WINDOW_MS = 60_000
-
 /**
  * Estimated billable cost of an incoming request from its requested model's
  * declared pricing (the same input-token heuristic and default output cap the
  * router's cost ranking uses). Returns null when the cost can't be estimated:
  * `auto` routing, an unknown model, or an unpriced model.
  *
- * FAIL-OPEN CONTRACT: callers must treat null as "cannot refuse" on the rate
- * cap — an estimate failure never becomes a refusal, and an estimate of $0
- * never refuses either (a $0 bill is never blocked).
+ * FAIL-OPEN CONTRACT (rate cap only): callers must treat null as "cannot
+ * refuse" on the rate cap — an estimate failure never becomes a refusal, and
+ * an estimate of $0 never refuses either (a $0 bill is never blocked).
+ * The PAUSE gate uses the other half of the contract (see billable-gates.ts):
+ * it fails CLOSED, blocking null estimates.
  */
 export function estimateBillableCostUsd(config: GatewayConfig, body: OpenAIChatRequest): number | null {
   try {
     const requested = body?.model?.trim().toLowerCase()
     if (!requested || requested === 'auto' || requested === 'shipyard-auto') return null
-    const params = openAIRequestToChatParams(body)
+    return estimateBillableCostForParams(config, requested, openAIRequestToChatParams(body))
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Params-based core of {@link estimateBillableCostUsd} — the Anthropic
+ * surface estimates from its OWN request conversion
+ * (`anthropicRequestToChatParams`), both surfaces share this ONE
+ * implementation so the surfaces' estimates cannot drift.
+ */
+export function estimateBillableCostForParams(
+  config: GatewayConfig,
+  requested: string | undefined,
+  params: LLMChatParams,
+): number | null {
+  try {
+    const model = requested?.trim().toLowerCase()
+    if (!model || model === 'auto' || model === 'shipyard-auto') return null
     for (const candidate of config.candidates) {
       for (const declared of candidate.models ?? []) {
-        if (declared.model.toLowerCase() !== requested) continue
-        const { meta, priced } = resolveModelMetadata(requested, declared, config.pricingOverrides)
+        if (declared.model.toLowerCase() !== model) continue
+        const { meta, priced } = resolveModelMetadata(model, declared, config.pricingOverrides)
         if (!priced || !meta) return null
         if (!Number.isFinite(meta.inputCostPerMTok) || !Number.isFinite(meta.outputCostPerMTok)) return null
         return estimateCostUsd(meta, params)
@@ -306,9 +331,15 @@ export async function buildRoutingParams(
   const task = taskHeaderHints(header)
   const taskClass = task?.taskClass
   // An explicitly named catalog model is honored exactly; `auto` (or unset)
-  // routes by strategy with the auto-tier quality floor.
+  // routes by strategy with the auto-tier quality floor. The pin MERGES over
+  // the existing hints while PRESERVING keyScope (pinHintsPreservingKeyScope):
+  // the pre-flight keyScopeViolation refusal is the first line of defense for
+  // out-of-scope pins; keeping keyScope in the hints keeps the router's scope
+  // filter armed as defense-in-depth even if that refusal ever misses.
   const explicitHints = explicitModelHints(config, body.model, params)
-  if (explicitHints) params.routingHints = explicitHints
+  if (explicitHints) {
+    params.routingHints = pinHintsPreservingKeyScope(params.routingHints, explicitHints)
+  }
   else {
     const prefs = clientRoutingHints(body.shipyard)
     // Body prefs win over header hints (explicit beats inferred).
@@ -947,27 +978,19 @@ export function createGatewayApp(config: GatewayConfig): Hono {
 
     // Operator pause-all (A.4): runs AFTER auth (unauthenticated callers get
     // 401, never the pause body) and BEFORE every spend check (a paused
-    // gateway refuses regardless of ceilings). Only a KNOWN billable request
-    // (estimated cost > 0 from declared pricing) is refused — free/zero-cost
-    // traffic still passes, and unestimateable traffic fails OPEN exactly
-    // like the rate cap (a $0 bill is never refused; auto is never paused).
+    // gateway refuses regardless of ceilings).
+    // DECISION — asymmetric fail-modes (A.4 spec review): the rate cap below
+    // fails OPEN on unestimateable traffic because a throttle is only a
+    // guardrail (a false block is worse). The PAUSE is the kill switch and
+    // fails CLOSED: only an estimate of exactly $0 (priced-free, e.g. an
+    // Ollama-only ladder) passes — a null estimate (`auto`, unknown /
+    // unpriced) would route to PRICED candidates and record real spend,
+    // exactly the traffic the switch exists to stop, so it BLOCKS with the
+    // paused body.
     // Outcome semantics: rejected_pre_flight — zero attempts, cost $0.
-    if (spendPauseState.paused) {
-      const estimate = estimateBillableCostUsd(config, body)
-      if (estimate !== null && estimate > 0) {
-        return c.json(
-          {
-            error: {
-              message: 'All spending is paused by the operator. Free ($0) traffic is still served.',
-              type: 'spending_paused',
-              code: null,
-              param: null,
-              cap: 'paused',
-            },
-          },
-          503,
-        )
-      }
+    const pause = evaluateSpendPause(estimateBillableCostUsd(config, body))
+    if (pause.blocked) {
+      return c.json({ error: pause.body }, 503)
     }
 
     // Per-project daily cap (keyed requests whose project has a cap).
@@ -1111,36 +1134,14 @@ export function createGatewayApp(config: GatewayConfig): Hono {
     // the key's trailing-60s recorded spend. Runs after the cheap
     // estimate-free spend checks (those block the already-drained paths) and
     // needs the parsed body — the estimate comes from the requested model's
-    // declared pricing.
-    const rateCap = config.spend?.ratePerMinute
-    if (config.spend && spendKey && rateCap) {
+    // declared pricing. Decided by the SHARED gate helper
+    // (billable-gates.evaluateRateCap), consumed identically by both chat
+    // surfaces.
+    if (config.spend && spendKey) {
       const estimate = estimateBillableCostUsd(config, body)
-      // DECISION: fail OPEN on the rate cap. An unestimateable request (auto
-      // routing, unknown / unpriced model → null) is never refused for rate,
-      // and a $0 estimate never refuses either — only a KNOWN billable cost
-      // can trip this cap. Free traffic always gets through.
-      const rateWindow = { ceilingUsd: rateCap.ceilingUsd, windowMs: RATE_WINDOW_MS }
-      if (
-        estimate !== null &&
-        estimate > 0 &&
-        config.spend.tracker.checkRate?.(spendKey, rateWindow, estimate) === 'block'
-      ) {
-        return c.json(
-          {
-            error: {
-              message:
-                'Per-minute spend ceiling exceeded. Wait for the window to roll over, or lower request cost.',
-              type: 'spend_ceiling_exceeded',
-              code: null,
-              param: null,
-              cap: 'rate',
-              spent: config.spend.tracker.rateSpent?.(spendKey, rateWindow) ?? 0,
-              limit: rateCap.ceilingUsd,
-              ...(config.spend.topUpUrl ? { topUpUrl: config.spend.topUpUrl } : {}),
-            },
-          },
-          402,
-        )
+      const rate = evaluateRateCap(config, spendKey, estimate)
+      if (rate.blocked) {
+        return c.json({ error: rate.body }, 402)
       }
     }
 
@@ -1151,20 +1152,7 @@ export function createGatewayApp(config: GatewayConfig): Hono {
     // with the router filtering the selection pool inside the scope.
     const scopeViolation = keyScopeViolation(config, auth.account, body)
     if (scopeViolation) {
-      return c.json(
-        {
-          error: {
-            message:
-              'This API key is restricted to providers/models outside its allowed scope.',
-            type: 'key_scope_violation',
-            code: null,
-            param: null,
-            ...(scopeViolation.allowedProviders ? { allowedProviders: scopeViolation.allowedProviders } : {}),
-            ...(scopeViolation.allowedModels ? { allowedModels: scopeViolation.allowedModels } : {}),
-          },
-        },
-        403,
-      )
+      return c.json({ error: keyScopeViolationBody(scopeViolation) }, 403)
     }
 
     // Balance drawdown pre-flight: a wallet-bound key must hold a positive
@@ -1440,11 +1428,6 @@ export function createGatewayApp(config: GatewayConfig): Hono {
     if (auth instanceof Response) return auth
     if (!auth.ok) return c.json(anthropicAuthError, 401)
     const upto = auth.upto
-    const capProjectId = auth.account?.projectId
-    const overCap = await overProjectCap(config.projectCaps, capProjectId)
-    if (overCap && config.projectCaps) {
-      return c.json({ type: 'error' as const, error: projectCapErrorBody(config.projectCaps, overCap) }, 402)
-    }
 
     let body: AnthropicChatRequest
     try {
@@ -1456,10 +1439,58 @@ export function createGatewayApp(config: GatewayConfig): Hono {
       return c.json({ type: 'error' as const, error: { type: 'invalid_request_error', message: '`messages` is required' } }, 400)
     }
 
+    // Body is parsed EARLY (A.4) so the shared billable gates can run in the
+    // SAME order as /v1/chat/completions — this is a full billable path
+    // (authOrPayment → router.chat → recordProjectSpend) and previously ran
+    // with NO pause gate, NO keyScope pre-flight and NO rate cap.
     const params = anthropicRequestToChatParams(body)
-    // Honor an explicitly named catalog model (mirrors /v1/chat/completions).
+    const estimate = estimateBillableCostForParams(config, body.model, params)
+
+    // Operator pause-all (A.4) — shared gate (billable-gates), AFTER auth
+    // (401s above, never the pause body) and BEFORE every spend check.
+    // FAIL-CLOSED on unestimateable traffic: only a resolved $0 estimate
+    // passes; null (auto / unknown / unpriced) blocks (see the DECISION
+    // comment on the OpenAI surface / module doc).
+    const pause = evaluateSpendPause(estimate)
+    if (pause.blocked) {
+      return c.json({ type: 'error' as const, error: pause.body }, 503)
+    }
+
+    // Per-project daily cap (keyed requests whose project has a cap).
+    const capProjectId = auth.account?.projectId
+    const overCap = await overProjectCap(config.projectCaps, capProjectId)
+    if (overCap && config.projectCaps) {
+      return c.json({ type: 'error' as const, error: projectCapErrorBody(config.projectCaps, overCap) }, 402)
+    }
+
+    // Per-minute rate ceiling — shared gate (billable-gates.evaluateRateCap);
+    // keeps its spec'd FAIL-OPEN on null estimates (a throttle is only a
+    // guardrail; a $0 bill is never refused).
+    const spendKey = auth.account?.userId ?? bearerToken(anthropicAuth(c))
+    const rate = evaluateRateCap(config, spendKey, estimate)
+    if (rate.blocked) {
+      return c.json({ type: 'error' as const, error: rate.body }, 402)
+    }
+
+    // Key-scoped restrictions (A.3) — same pre-flight as the OpenAI surface:
+    // a pinned out-of-scope model (or a scope matching nothing) is refused
+    // BEFORE any upstream attempt; `auto` proceeds with the router filtering
+    // the selection pool inside the scope.
+    const scopeViolation = keyScopeViolation(config, auth.account, body)
+    if (scopeViolation) {
+      return c.json({ type: 'error' as const, error: keyScopeViolationBody(scopeViolation) }, 403)
+    }
+
+    // Honor an explicitly named catalog model (mirrors /v1/chat/completions),
+    // with keyScope hints wired like buildRoutingParams: the scope rides the
+    // hints BEFORE the pin is considered and SURVIVES the pin (merge, never
+    // clobber — the router's scope filter stays armed).
+    const keyScope = keyScopeHintsOf(auth.account)
+    if (keyScope) params.routingHints = { ...params.routingHints, keyScope }
     const explicitHints = explicitModelHints(config, body.model, params)
-    if (explicitHints) params.routingHints = explicitHints
+    if (explicitHints) {
+      params.routingHints = pinHintsPreservingKeyScope(params.routingHints, explicitHints)
+    }
     else {
       const anchor = await anchorPreference(
         config.conversationAnchor,
