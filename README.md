@@ -24,14 +24,14 @@ handles payment, instead of you wiring up each provider yourself.
 [Hermes Agent](https://github.com/nousresearch/hermes-agent) can use it instantly.
 
 > Built for the [Shipyard](https://openshipyard.xyz) agent stack, but framework-
-> and language-agnostic by design. Wraps Anthropic, OpenAI, [UsePod](https://usepod.ai),
+> and language-agnostic by design. Wraps Anthropic, OpenAI, OpenRouter,
 > and [Nous/Hermes](https://portal.nousresearch.com) behind one interface.
 
 ## Status
 
 **Alpha — v0.11.0.** Provable savings (baseline-vs-actual cost + per-user
-attribution) and provider-native prompt caching, wallet-funded inference (UsePod
-prepaid + `createWalletInference` for x402 endpoints), providers, cost-aware
+attribution) and provider-native prompt caching, wallet-funded inference
+(`createWalletInference` for x402 endpoints), providers, cost-aware
 routing (failover + retry-with-jitter),
 x402-on-Solana payments (with the full Paybox surface and MPP session settlement),
 streaming + usage telemetry, the OpenAI-compatible gateway, semantic caching +
@@ -40,8 +40,6 @@ compression, and OpenRouter are all ready.
 | Component                              | Status        |
 | -------------------------------------- | ------------- |
 | `AnthropicProvider` / `OpenAIProvider` | ✅ Ready       |
-| `createUsePodProvider()`               | ✅ Ready       |
-| `createUsePodCandidate()` (auto catalog) | ✅ Ready     |
 | `createNousProvider()` (Hermes)        | ✅ Ready       |
 | `createOpenRouterProvider()`           | ✅ Ready       |
 | `VeniceVideoProvider` (video)          | ✅ Ready       |
@@ -61,7 +59,6 @@ compression, and OpenRouter are all ready.
 | `payboxSettle()` (USDC settlement)     | ✅ Ready       |
 | `shipyard-gateway` (OpenAI-compatible) | ✅ Ready       |
 | `createWalletInference()` (x402 turnkey) | ✅ Ready     |
-| UsePod register / deposit / balance    | ✅ Ready       |
 | `SemanticCacheStore` + compression     | ✅ Ready       |
 
 ## Two ways to use it
@@ -178,69 +175,6 @@ buyer. See [`examples/chat-portal`](./examples/chat-portal) for a working source
 
 ## Fund a wallet → cheap inference
 
-Two shapes, depending on how the endpoint takes payment.
-
-### UsePod (prepaid balance, on-chain funded) — recommended
-
-[UsePod](https://usepod.ai) is a **prepaid token-balance proxy**: fund a token's
-USDC balance once (on-chain or by card), then every Anthropic/OpenAI call is
-debited from it, and UsePod's marketplace routes to the cheapest provider. No
-per-call signing.
-
-```ts
-import { registerUsePod, depositUsdc, usePodBalance, createUsePodProvider, Router, costOptimized } from 'shipyard-inference'
-
-const { token, depositCode } = await registerUsePod()
-await depositUsdc({ secretKey: process.env.SOLANA_SECRET!, depositCode, amountUsdc: 10 }) // on-chain USDC
-console.log(await usePodBalance(token))
-
-const router = new Router({
-  candidates: [{ id: 'usepod', provider: createUsePodProvider({ token, family: 'openai', maxPriceInput: 400_000, maxPriceOutput: 600_000 }) }],
-  strategy: costOptimized(),
-})
-await router.chat({ system: 'You are helpful.', messages: [{ role: 'user', content: 'Hi' }], tools: [] })
-```
-
-`maxPrice*` set per-request ceilings (USDC microunits / 1M tokens). `depositUsdc`
-requires the optional peer `@coral-xyz/anchor`.
-
-#### Let the Router pick the right UsePod model
-
-The snippet above gives UsePod no model catalog, so `costOptimized`/`autoTier`
-can't rank it — it only works via a pinned model or as a failover target.
-**`createUsePodCandidate()`** fixes that: it reads UsePod's live catalog from
-`GET /v1/models`, selects the **best model per tier** (economy / standard /
-frontier) across the marketplace — open-weight commodities (Llama, Qwen,
-DeepSeek, Mistral, GLM) *and* frontier (`gpt-5.5`, Claude, Gemini) — and returns
-a ready `ProviderCandidate`. If the listing can't be read (an unfunded token, an
-outage) it falls back to a curated best-per-tier catalog, so the candidate is
-always routable.
-
-```ts
-import { createUsePodCandidate, Router, costOptimized } from 'shipyard-inference'
-
-// Discovers /v1/models, classifies into tiers, picks the best per tier.
-const usepod = await createUsePodCandidate({ token: process.env.USEPOD_TOKEN })
-
-const router = new Router({
-  candidates: [usepod],
-  strategy: costOptimized(),
-  autoTier: true, // cheapest model that's *good enough* per request
-})
-await router.chat({ system: 'You are helpful.', messages: [{ role: 'user', content: 'Hi' }], tools: [] })
-```
-
-A trivial prompt routes to the economy open-weight model; a large or
-tool-heavy one auto-tiers up to standard/frontier. Override the per-tier choice
-with `prefer` (e.g. `{ frontier: ['claude-opus-4-5'] }`), pin an explicit
-`models[]` to skip discovery, or set `discover: false` to use the curated
-catalog only. Prices attached to each model are the *centralized cap* — the
-marketplace only ever charges less — so cost-ranking is conservative and honest.
-
-> ⚠️ `depositUsdc` follows UsePod's documented Anchor flow but is **unverified
-> against mainnet** here — do a small real deposit and confirm it credits before
-> relying on it. (Funding from a Paybox-custodied wallet is a follow-up.)
-
 ### True x402 endpoints (per-call payment)
 
 For endpoints that actually speak x402 (pay.sh skills, RelAI, the x402 bazaar),
@@ -252,7 +186,7 @@ import { createWalletInference, payboxSigner } from 'shipyard-inference'
 
 const { router, close } = await createWalletInference({
   signer: await payboxSigner({ credentialId: process.env.PAYBOX_WALLET_ID! }), // or keypairSigner(...)
-  baseURL: process.env.X402_ENDPOINT!,     // a *true* x402 endpoint (NOT UsePod)
+  baseURL: process.env.X402_ENDPOINT!,     // a *true* x402 endpoint
   sessionBudget: '5000000',                // optional MPP session (atomic USDC)
   spendCap: { perRequest: '50000' },
 })
@@ -307,12 +241,12 @@ const response = await provider.chat({
 
 ### Point any provider at a proxy
 
-Every provider accepts `baseURL`, so you can route through any OpenAI/Anthropic-compatible gateway (UsePod, OpenRouter, an internal proxy, etc.):
+Every provider accepts `baseURL`, so you can route through any OpenAI/Anthropic-compatible gateway (OpenRouter, an internal proxy, etc.):
 
 ```ts
 new AnthropicProvider({
   apiKey: 'placeholder',
-  baseURL: 'https://api.usepod.ai/proxy/<your-token>',
+  baseURL: 'https://your-proxy.example/v1',
 })
 ```
 
@@ -358,7 +292,6 @@ The default `costOptimized()` strategy routes each request to the cheapest
 import {
   Router,
   AnthropicProvider,
-  createUsePodProvider,
   costOptimized,
 } from 'shipyard-inference'
 
@@ -372,7 +305,6 @@ const router = new Router({
         { model: 'claude-sonnet-4-5', inputCostPerMTok: 3, outputCostPerMTok: 15, contextWindow: 200_000, tier: 'standard', capabilities: ['tools'] },
       ],
     },
-    { id: 'usepod', provider: createUsePodProvider({ token: process.env.USEPOD_TOKEN }) },
   ],
   strategy: costOptimized(),
 })
@@ -383,7 +315,7 @@ await router.chat({ system: '…', messages: [/* … */], tools: [], routingHint
 ```
 
 Strategies: `costOptimized()` (cheapest capable), `failover(order?)` (availability-first),
-and `composite(...)` (e.g. cheapest-capable with UsePod always last). `withFailover(primary, fallback)`
+and `composite(...)` (e.g. cheapest-capable with a fallback provider always last). `withFailover(primary, fallback)`
 is the convenience the roadmap promised — try primary, fall back on retryable errors
 (429 / 5xx / model-deprecated). A `retry` policy retries the *same* candidate with
 exponential backoff + jitter (honoring `Retry-After`) before failing over:
@@ -581,23 +513,9 @@ const apiKey = await payboxSecret({ credentialId: process.env.PAYBOX_ANTHROPIC_K
 const provider = new AnthropicProvider({ apiKey })
 ```
 
-## How UsePod works (the short version)
-
-UsePod doesn't ship an SDK. It's a **wallet-funded proxy** in front of Anthropic and OpenAI. You fund a USDC balance in the [UsePod dashboard](https://usepod.ai/dashboard), copy a per-account proxy URL, and point any existing Anthropic/OpenAI client at it. Inference is billed against your wallet instead of an API key.
-
-```ts
-import { createUsePodProvider } from 'shipyard-inference'
-
-// Get a token at usepod.ai/dashboard and fund the balance.
-const provider = createUsePodProvider({ token: process.env.USEPOD_TOKEN })
-// OpenAI-compatible mode: createUsePodProvider({ family: 'openai', token })
-```
-
-`createUsePodProvider()` is a thin convenience that returns one of our existing providers pre-configured for that proxy.
-
 ## Roadmap
 
-- **v0.2** — Anthropic, OpenAI, UsePod providers; `baseURL` passthrough.
+- **v0.2** — Anthropic, OpenAI providers; `baseURL` passthrough.
 - **v0.3** — Cost-aware `Router` (`costOptimized` / `failover` / `composite`),
   `withFailover`, and the x402-on-Solana payment layer.
 - **v0.4** — Streaming + usage/$ telemetry, the OpenAI-compatible
@@ -615,9 +533,6 @@ const provider = createUsePodProvider({ token: process.env.USEPOD_TOKEN })
 - **v0.9** — `createWalletInference`: turnkey "fund a wallet → cost-routed,
   wallet-paid inference" for *true x402* endpoints (signer + payment + MPP session
   + Router in one call).
-- **v0.10** — UsePod prepaid funding done right (`registerUsePod` /
-  `depositUsdc` / `usePodBalance`, `/v1` + `X-Pod-Max-Price-*` on the provider),
-  after confirming UsePod is a prepaid token-balance proxy — not x402.
 - **v0.11** — Provable savings: `baselineModel` → `savedUsd`/`baselineCostUsd`
   on every `request_completed` + `MemoryUsageRecorder` per-user totals, and
   default-on Anthropic prompt caching (system + tools) with cache-credited cost math.
@@ -628,7 +543,6 @@ const provider = createUsePodProvider({ token: process.env.USEPOD_TOKEN })
 
 - [Shipyard](https://openshipyard.xyz) — the agent ecosystem this SDK powers
 - [Dock](https://github.com/BiscayneDev/dock) — consumer-facing first mate (first consumer of this SDK)
-- [UsePod](https://usepod.ai) — wallet-funded inference proxy
 
 ## License
 

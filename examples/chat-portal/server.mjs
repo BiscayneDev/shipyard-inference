@@ -5,11 +5,11 @@
 //   → open http://localhost:8788
 //
 // Inference is paid THROUGH Shipyard from a wallet — there is no provider API
-// key here. Three modes, auto-detected from env:
+// key here. Modes, auto-detected from env:
 //
-//   • demo   (default)   built-in mock model — runs with zero config / zero keys
-//   • usepod USEPOD_TOKEN → prepaid USDC balance proxy (createUsePodProvider)
-//   • x402   SHIPYARD_X402_URL + a wallet → per-request USDC (createWalletInference)
+//   • demo    (default)  built-in mock model — runs with zero config / zero keys
+//   • x402    SHIPYARD_X402_URL + a wallet → per-request USDC (createWalletInference)
+//   • gateway PORTAL_INFER_BASE_URL → any OpenAI-compatible inference backend
 //
 // Pick a model (or "Auto — cheapest capable"), chat with streaming, and watch
 // live per-message cost / baseline / savings, all metered + settled from the
@@ -31,17 +31,11 @@ import {
   createOpenRouterDecisionProvider,
   createVercelGatewayDecisionProvider,
   createStubDecisionProvider,
-  createUsePodProvider,
   createWalletInference,
   createTelemetryReporter,
   OpenAIProvider,
   payboxSigner,
   payboxSettle,
-  registerUsePod,
-  depositUsdcWithSigner,
-  buildUsePodDepositTx,
-  submitSolanaTransaction,
-  usePodBalance,
   observeWaitWindow,
   Auction,
   AuctionLog,
@@ -91,7 +85,7 @@ function mockReply(params) {
   return (
     `You're talking to the Shipyard demo model — a built-in stub, so no real ` +
     `provider was billed. In a live deployment this request would be paid from ` +
-    `your connected wallet (UsePod balance or x402 USDC), routed to the cheapest ` +
+    `your connected wallet, routed to the cheapest ` +
     `capable model, and metered to the token.\n\n` +
     `You said: "${last.slice(0, 280)}"\n\n` +
     `Notice the chips under this reply: which model ran, the token count, what it ` +
@@ -128,11 +122,10 @@ function mockProvider() {
 async function buildProductionInference() {
   // Mode — Paybox x402 (advanced): pay for inference *per request* over x402,
   // from a non-custodial Paybox wallet, against a true x402 inference endpoint.
-  // This is the ONLY mode that needs an x402 endpoint — most setups don't. The
-  // far simpler real path is UsePod inference + Paybox *settlement* (below), which
-  // is how Dock runs and needs no endpoint at all. Only entered when an endpoint
-  // is actually configured; otherwise Paybox is used purely for settlement.
-  const x402Url = process.env.SHIPYARD_X402_URL ?? process.env.USEPOD_X402_URL
+  // This is the ONLY mode that needs an x402 endpoint. Only entered when an
+  // endpoint is actually configured; otherwise Paybox is used purely for
+  // settlement.
+  const x402Url = process.env.SHIPYARD_X402_URL
   if (x402Url && process.env.PAYBOX_CREDENTIAL_ID) {
     const baseURL = x402Url
     const network = process.env.SHIPYARD_SETTLE_NETWORK === 'devnet' ? 'devnet' : 'mainnet'
@@ -153,51 +146,8 @@ async function buildProductionInference() {
     }
   }
 
-  // Mode — Paybox-funded UsePod: a funded, non-custodial Paybox wallet provisions
-  // a UsePod token and tops it up on-chain (depositUsdcWithSigner — no raw key,
-  // no x402 endpoint). Inference then runs off that prepaid USDC balance. This is
-  // the "a funded Paybox account powers the UsePod side" path. Opt in with
-  // PAYBOX_FUND_USEPOD=1. UsePod's deposit program is mainnet — real USDC.
-  if (process.env.PAYBOX_CREDENTIAL_ID && process.env.PAYBOX_FUND_USEPOD && !process.env.USEPOD_TOKEN) {
-    const network = process.env.SHIPYARD_SETTLE_NETWORK === 'devnet' ? 'devnet' : 'mainnet'
-    const signer = await payboxSigner({ credentialId: process.env.PAYBOX_CREDENTIAL_ID, network })
-    const account = await registerUsePod() // { token, depositCode } — funds via Paybox on Top up
-    const models = [
-      { model: 'claude-haiku-4-5', inputCostPerMTok: 1, outputCostPerMTok: 5, contextWindow: 200000, tier: 'economy', capabilities: ['tools'] },
-      { model: 'claude-sonnet-4-5', inputCostPerMTok: 3, outputCostPerMTok: 15, contextWindow: 200000, tier: 'standard', capabilities: ['tools'] },
-    ]
-    const provider = createUsePodProvider({ token: account.token, family: 'anthropic' })
-    return {
-      mode: 'usepod',
-      candidates: [{ id: 'usepod', provider, models }],
-      baselineModel: 'claude-sonnet-4-5',
-      payer: signer.publicKey,
-      network,
-      // Funding handle: Top up deposits real USDC from Paybox → this UsePod token.
-      funding: { signer, token: account.token, depositCode: account.depositCode, network },
-      close: async () => {},
-    }
-  }
-
-  // Mode B — usepod: a prepaid USDC token-balance proxy. No API key — auth is
-  // the funded token in the URL; UsePod's marketplace routes to the cheapest
-  // provider, and `maxPrice*` caps per-request spend.
-  if (process.env.USEPOD_TOKEN) {
-    const models = [
-      { model: 'claude-haiku-4-5', inputCostPerMTok: 1, outputCostPerMTok: 5, contextWindow: 200000, tier: 'economy', capabilities: ['tools'] },
-      { model: 'claude-sonnet-4-5', inputCostPerMTok: 3, outputCostPerMTok: 15, contextWindow: 200000, tier: 'standard', capabilities: ['tools'] },
-    ]
-    const provider = createUsePodProvider({ token: process.env.USEPOD_TOKEN, family: 'anthropic' })
-    return {
-      mode: 'usepod',
-      candidates: [{ id: 'usepod', provider, models }],
-      baselineModel: 'claude-sonnet-4-5',
-      close: async () => {},
-    }
-  }
-
-  // No production backend configured (no x402 endpoint, no Paybox-funded UsePod,
-  // no USEPOD_TOKEN). The portal still runs — Demo mode is always available.
+  // No production backend configured (no x402 endpoint). The portal still runs —
+  // Demo mode is always available.
   return null
 }
 
@@ -474,27 +424,9 @@ const prodRT = prodInference ? buildRuntime(prodInference) : null
 // Map the UI toggle ('demo' | 'production') to a runtime; default Demo.
 const runtimeFor = (m) => (m === 'production' && prodRT ? prodRT : demoRT)
 
-const USEPOD_SESSION_MODELS = [
-  { model: 'claude-haiku-4-5', inputCostPerMTok: 1, outputCostPerMTok: 5, contextWindow: 200000, tier: 'economy', capabilities: ['tools'] },
-  { model: 'claude-sonnet-4-5', inputCostPerMTok: 3, outputCostPerMTok: 15, contextWindow: 200000, tier: 'standard', capabilities: ['tools'] },
-]
-
-// A Router bound to one user's own UsePod token — inference is paid from the
-// balance THAT user funds from THEIR connected wallet (Phantom). Bring-your-own.
-function buildSessionRouter(token) {
-  const provider = createUsePodProvider({ token, family: 'anthropic' })
-  return new Router({
-    candidates: [{ id: 'usepod', provider, models: USEPOD_SESSION_MODELS }],
-    strategy: costOptimized(),
-    baselineModel: 'claude-sonnet-4-5',
-    pricingOverrides: Object.fromEntries(USEPOD_SESSION_MODELS.map((m) => [m.model, m])),
-    onEvent: routerOnEvent,
-  })
-}
-
 // ---------------------------------------------------------------------------
 // Wallet sessions. The connected wallet is the funding source — in demo mode an
-// in-memory USDC balance, in usepod/x402 mode the local mirror of real spend.
+// in-memory USDC balance, in x402 mode the local mirror of real spend.
 // Either way it meters spend as `pendingUsd` and only moves the balance on
 // settle — the meter-then-settle shape Shipyard uses for real Paybox USDC.
 // ---------------------------------------------------------------------------
@@ -674,7 +606,7 @@ if (!tenderPayoutSigner && TENDER_REAL_PAYOUT && process.env.PAYBOX_CREDENTIAL_I
 if (TENDER_REAL_PAYOUT) console.log(`  payout:    REAL USDC kickbacks on ${SETTLE_NETWORK}`)
 
 // A base58 string shaped like a Solana tx signature (~88 chars). In x402 mode a
-// real settlement returns the on-chain signature; in demo/usepod we mint a
+// real settlement returns the on-chain signature; in demo mode we mint a
 // realistic stand-in so the receipt UI has a tx hash + explorer link to show.
 function mockSignature() {
   const b58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
@@ -706,7 +638,6 @@ function walletSnapshot(session) {
     messages: session.messages,
     settlements: session.settlements.length,
     realInference: !!session.realInference,
-    usepodToken: session.usepod ? `${session.usepod.token.slice(0, 6)}…` : undefined,
   }
 }
 
@@ -781,7 +712,7 @@ app.get('/api/models', (c) => {
     models: rt.modelCatalog,
     baselineModel: rt.baselineModel,
     inferenceMode: wantProd ? 'production' : 'demo', // the toggle state served
-    backend: rt.mode, // demo | usepod | paybox — what actually serves
+    backend: rt.mode, // demo | paybox | gateway — what actually serves
     productionAvailable,
     network: inference.network,
     payer: inference.payer,
@@ -1095,27 +1026,6 @@ app.post('/api/wallet/connect', async (c) => {
       realInference: false,
     }
 
-    // Bring-your-own wallet (Phantom): provision THIS user a UsePod token they
-    // fund from their own wallet. Inference for the session routes through it,
-    // and the balance is the real remaining UsePod balance (0 until Top up).
-    if (wallet === 'phantom' && realAddress) {
-      try {
-        const account = await registerUsePod()
-        session.usepod = { token: account.token, depositCode: account.depositCode, router: buildSessionRouter(account.token) }
-        session.mode = 'usepod'
-        session.realInference = true
-        session.balanceUsd = (await usePodBalance(account.token).catch(() => ({ usdc: 0 }))).usdc
-      } catch (err) {
-        // UsePod unreachable — connect anyway (UI works), but inference stays mock.
-        console.warn('phantom connect: UsePod provisioning failed —', err?.message ?? err)
-      }
-    } else if (inference.funding) {
-      // Operator Paybox-funded UsePod: balance is the real remaining balance.
-      try {
-        session.balanceUsd = (await usePodBalance(inference.funding.token)).usdc
-        session.realInference = true
-      } catch { /* keep demo balance if the balance API is unreachable */ }
-    }
     sessions.set(id, session)
   }
   return c.json(walletSnapshot(session))
@@ -1190,7 +1100,7 @@ app.post('/api/settle', async (c) => {
   })
 
   // The receipt: a USDC micropayment on Solana. In x402 mode `signature` is the
-  // real on-chain tx; in demo/usepod it's a realistic stand-in (`simulated`).
+  // real on-chain tx; in demo mode it's a realistic stand-in (`simulated`).
   return c.json({
     settled: amount,
     signature,
@@ -1201,10 +1111,8 @@ app.post('/api/settle', async (c) => {
   })
 })
 
-// Top up the inference balance. In Paybox-funded UsePod mode this is a REAL
-// on-chain deposit: depositUsdcWithSigner moves USDC from the Paybox wallet into
-// the UsePod token, then we read the live balance back. Otherwise (demo) it just
-// credits the in-memory balance.
+// Top up the inference balance. In demo mode this credits the in-memory
+// balance; real per-request USDC spend is handled by the x402 payment rail.
 app.post('/api/wallet/topup', async (c) => {
   const { sessionId, amountUsd } = await c.req.json().catch(() => ({}))
   const session = sessions.get(sessionId)
@@ -1212,85 +1120,8 @@ app.post('/api/wallet/topup', async (c) => {
   const amount = round6(Math.max(0, Math.min(Number(amountUsd) || 0, 1000)))
   if (amount <= 0) return c.json({ error: 'amount must be > 0' }, 400)
 
-  if (inference.funding) {
-    try {
-      const signature = await depositUsdcWithSigner({
-        signer: inference.funding.signer,
-        depositCode: inference.funding.depositCode,
-        amountUsdc: amount,
-        network: inference.funding.network,
-        rpcUrl: process.env.USEPOD_RPC_URL,
-        usdcMint: process.env.USEPOD_USDC_MINT,
-      })
-      session.balanceUsd = (await usePodBalance(inference.funding.token)).usdc
-      return c.json({
-        deposited: amount,
-        signature,
-        explorerUrl: explorerUrl(signature, inference.funding.network),
-        wallet: walletSnapshot(session),
-      })
-    } catch (err) {
-      return c.json({ error: `deposit failed: ${err instanceof Error ? err.message : String(err)}`, wallet: walletSnapshot(session) }, 502)
-    }
-  }
-
   session.balanceUsd += amount
   return c.json({ deposited: amount, wallet: walletSnapshot(session) })
-})
-
-// Bring-your-own-wallet funding (Phantom). Two steps so the user's wallet signs
-// in the browser, with the key never leaving it:
-//   1) /deposit/build — server builds the UNSIGNED UsePod-deposit tx for the
-//      session's wallet (Anchor IDL → correct accounts), returns base64.
-//   2) browser signs it with Phantom and posts it back…
-//   3) /deposit/submit — server broadcasts + confirms, then reads the live balance.
-const usepodNetwork = () => (process.env.SHIPYARD_SETTLE_NETWORK === 'devnet' ? 'devnet' : 'mainnet')
-
-app.post('/api/wallet/deposit/build', async (c) => {
-  const { sessionId, amountUsd } = await c.req.json().catch(() => ({}))
-  const session = sessions.get(sessionId)
-  if (!session) return c.json({ error: 'unknown session' }, 404)
-  if (!session.usepod) return c.json({ error: 'session has no UsePod token to fund' }, 400)
-  const amount = round6(Math.max(0, Math.min(Number(amountUsd) || 0, 1000)))
-  if (amount <= 0) return c.json({ error: 'amount must be > 0' }, 400)
-  try {
-    const built = await buildUsePodDepositTx({
-      payer: session.address,
-      depositCode: session.usepod.depositCode,
-      amountUsdc: amount,
-      network: usepodNetwork(),
-      rpcUrl: process.env.USEPOD_RPC_URL,
-      usdcMint: process.env.USEPOD_USDC_MINT,
-    })
-    return c.json({ transactionBase64: built.transactionBase64, amountUsd: amount })
-  } catch (err) {
-    return c.json({ error: `build failed: ${err instanceof Error ? err.message : String(err)}` }, 502)
-  }
-})
-
-app.post('/api/wallet/deposit/submit', async (c) => {
-  const { sessionId, signedTransactionBase64 } = await c.req.json().catch(() => ({}))
-  const session = sessions.get(sessionId)
-  if (!session) return c.json({ error: 'unknown session' }, 404)
-  if (!session.usepod) return c.json({ error: 'session has no UsePod token to fund' }, 400)
-  if (!signedTransactionBase64) return c.json({ error: 'signedTransactionBase64 is required' }, 400)
-  const network = usepodNetwork()
-  try {
-    const signature = await submitSolanaTransaction({
-      signedTransactionBase64,
-      network,
-      rpcUrl: process.env.USEPOD_RPC_URL,
-    })
-    // Let UsePod credit the deposit, then reflect the real balance.
-    session.balanceUsd = (await usePodBalance(session.usepod.token).catch(() => ({ usdc: session.balanceUsd }))).usdc
-    return c.json({
-      signature,
-      explorerUrl: explorerUrl(signature, network),
-      wallet: walletSnapshot(session),
-    })
-  } catch (err) {
-    return c.json({ error: `submit failed: ${err instanceof Error ? err.message : String(err)}`, wallet: walletSnapshot(session) }, 502)
-  }
 })
 
 // ── Tender — idle-attention placements on the request wait state ─────────────
@@ -1841,9 +1672,7 @@ app.post('/api/chat', async (c) => {
   const params = toChatParams(body, rt.modelToCandidate)
   const session = body.sessionId ? sessions.get(body.sessionId) : undefined
   if (session) params.metadata = { userId: session.id }
-  // Production bring-your-own-wallet sessions route through the user's own UsePod
-  // token; otherwise the selected mode's shared router.
-  const activeRouter = wantProd ? (session?.usepod?.router ?? rt.router) : rt.router
+  const activeRouter = rt.router
 
   return streamSSE(c, async (stream) => {
     const controller = new AbortController()
@@ -2217,7 +2046,6 @@ app.get('*', async (c) => {
 
 const MODE_NOTE = {
   demo: 'built-in mock — no real inference',
-  usepod: 'wallet-funded · UsePod prepaid USDC',
   paybox: 'REAL inference · Paybox wallet pays per-request USDC over x402',
 }
 // Mountable export: a thin proxy that detects the mount prefix (e.g. /portal)

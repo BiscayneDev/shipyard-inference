@@ -12,7 +12,7 @@ export interface RequestEvent {
   kind: 'request'
   /** Unix-ms the request completed (stamped by the reporter). */
   at: number
-  /** Candidate/provider id that served it (e.g. `'anthropic'`, `'usepod'`). */
+  /** Candidate/provider id that served it (e.g. `'anthropic'`, `'openrouter'`). */
   provider?: string
   /** Concrete model id that ran. */
   model?: string

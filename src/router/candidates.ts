@@ -31,9 +31,9 @@ export interface ModelMetadata {
 
 /**
  * A routable backend: any `LLMProvider` (including another `Router` or a
- * UsePod provider) plus the set of models it can serve. Per-candidate model
+ * proxied provider) plus the set of models it can serve. Per-candidate model
  * metadata is authoritative for pricing — the same model id behind a proxy
- * (UsePod) has a different effective price than calling it directly.
+ * can have a different effective price than calling it directly.
  */
 export interface ProviderCandidate {
   /** Stable label used for ordering and observability, e.g. `anthropic-primary`. */

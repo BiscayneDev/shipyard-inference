@@ -23,7 +23,7 @@ export interface OpenAIProviderOptions {
    * payment happened.
    */
   fetch?: typeof fetch
-  /** Default headers sent on every request (e.g. UsePod's `X-Pod-Max-Price-*`). */
+  /** Default headers sent on every request (e.g. a proxy's custom headers). */
   defaultHeaders?: Record<string, string>
 }
 

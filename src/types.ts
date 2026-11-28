@@ -44,7 +44,7 @@ export interface ToolDefinition {
  * Optional hints that steer router model selection. Every field is optional and
  * additive: a caller that omits `routingHints` (or omits any individual field)
  * gets the pre-router behaviour unchanged. Hints are ignored by the leaf
- * providers (Anthropic/OpenAI/UsePod) — only `Router` reads them.
+ * providers (Anthropic/OpenAI) — only `Router` reads them.
  */
 export interface RoutingHints {
   /** Opt-in bounded chat: one tier, one coding, one guardrail attempt at most. */

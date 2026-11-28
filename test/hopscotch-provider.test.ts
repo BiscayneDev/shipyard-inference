@@ -6,7 +6,7 @@ import {
   HOPSCOTCH_BASE_URL,
   HOPSCOTCH_MODELS,
 } from '../src/providers/hopscotch.js'
-import { createUsePodProvider } from '../src/providers/usepod.js'
+import { OpenAIProvider } from '../src/providers/openai.js'
 
 test('constructs the OpenAI-compatible provider with an explicit key', () => {
   const provider = createHopscotchProvider({ apiKey: 'test-key' })
@@ -39,13 +39,10 @@ test('catalog contains only real provider/model IDs with useful metadata', () =>
   assert.deepEqual([...families].sort(), ['anthropic', 'google-aistudio', 'openai-main'])
 })
 
-test('UsePod and Hopscotch coexist when both credentials are set', () => {
+test('a direct provider and Hopscotch coexist when both are configured', () => {
   const candidates = [
-    {
-      id: 'usepod',
-      provider: createUsePodProvider({ token: 'test-token', family: 'anthropic' }),
-    },
+    { id: 'openai', provider: new OpenAIProvider({ apiKey: 'test-key' }) },
     createHopscotchCandidate({ HOPSCOTCH_API_KEY: 'test-key' }),
   ].filter(Boolean)
-  assert.deepEqual(candidates.map((candidate) => candidate?.id), ['usepod', 'hopscotch'])
+  assert.deepEqual(candidates.map((candidate) => candidate?.id), ['openai', 'hopscotch'])
 })

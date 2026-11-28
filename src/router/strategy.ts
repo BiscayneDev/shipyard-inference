@@ -106,7 +106,7 @@ export function costOptimized(): RoutingStrategy {
  * in `order` (by candidate id) — or in configured order when `order` is
  * omitted — ignoring cost. A candidate with model metadata uses its first
  * capable model; otherwise the request's `model` (or the provider default) is
- * used, so providers without a pricing table (e.g. UsePod) still work.
+ * used, so providers without a pricing table still work.
  */
 export function failover(order?: string[]): RoutingStrategy {
   return {
@@ -145,7 +145,8 @@ function indexOrLast(order: string[], id: string): number {
 /**
  * Run strategies in order, concatenating their decisions and de-duplicating by
  * candidate id + model. Lets you express e.g. "cheapest capable, but always
- * keep UsePod as a final fallback": `composite(costOptimized(), failover(['usepod']))`.
+ * keep a given provider as a final fallback":
+ * `composite(costOptimized(), failover(['fallback']))`.
  */
 export function composite(...strategies: RoutingStrategy[]): RoutingStrategy {
   return {

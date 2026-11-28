@@ -20,7 +20,7 @@ export interface NousProviderOptions {
  * Nous Research (Hermes) provider. The Nous Portal endpoint is OpenAI-compatible,
  * so this is a thin pre-configured `OpenAIProvider` — Hermes models become
  * routable, payable candidates for the Router. Open-weight and inexpensive, they
- * pair well with `costOptimized` as a commodity tier alongside UsePod.
+ * pair well with `costOptimized` as a commodity tier alongside direct providers.
  */
 export function createNousProvider(options: NousProviderOptions = {}): LLMProvider {
   const apiKey = options.apiKey ?? process.env.NOUS_API_KEY

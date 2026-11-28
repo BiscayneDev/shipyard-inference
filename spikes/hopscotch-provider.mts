@@ -4,7 +4,7 @@
  *
  * Purpose (plan Task 0.2, docs/plans/2026-09-21-hopscotch-parity.md): prove the
  * Router's candidate ladder can treat Hopscotch as just another OpenAI-compatible
- * provider, same as OpenRouter / Venice / UsePod.
+ * provider, same as OpenRouter / Venice / other upstreams.
  *
  * KEY FACT: no API key exists yet (partnership in progress). We do NOT fabricate
  * one. Set HOPSCOTCH_KEY in the environment to run the live check; otherwise the

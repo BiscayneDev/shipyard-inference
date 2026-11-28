@@ -25,7 +25,6 @@ import {
   AnthropicProvider,
   OpenAIProvider,
   createOpenRouterProvider,
-  createUsePodProvider,
   createHopscotchCandidate,
   costOptimized,
   GatewayTender,
@@ -181,27 +180,16 @@ function demoProvider() {
 }
 
 /**
- * Build routable candidates. The intended production path is **Shipyard-funded
- * inference**: real models paid per request in USDC from a prepaid UsePod token
- * (`USEPOD_TOKEN`) — no raw provider key, and the open endpoint's blast radius is
- * bounded by the loaded balance. Raw provider keys are an optional escape hatch;
- * with neither, an always-on free demo model keeps the endpoint live.
+ * Build routable candidates. The production path is Shipyard-funded inference:
+ * real models paid per request in USDC from a wallet, with raw provider keys as
+ * an optional escape hatch. With neither, an always-on free demo model keeps the
+ * endpoint live.
  */
 function buildCandidates(): { candidates: GatewayConfig['candidates']; baselineModel: string } {
   // Every configured upstream joins the same routing/failover pool.
-  // UsePod remains the wallet-funded path; Hopscotch adds its multi-provider
-  // catalog without displacing UsePod or any direct provider.
+  // Hopscotch adds its multi-provider catalog without displacing any direct
+  // provider.
   const candidates: GatewayConfig['candidates'] = []
-  if (process.env.USEPOD_TOKEN) {
-    candidates.push({
-      id: 'usepod',
-      provider: createUsePodProvider({
-        token: process.env.USEPOD_TOKEN,
-        family: 'anthropic',
-      }),
-      models: claudeModels,
-    })
-  }
   const hopscotch = createHopscotchCandidate(process.env)
   if (hopscotch) candidates.push(hopscotch)
 
@@ -216,7 +204,7 @@ function buildCandidates(): { candidates: GatewayConfig['candidates']; baselineM
     candidates.push({ id: 'openrouter', provider: createOpenRouterProvider({ apiKey: process.env.OPENROUTER_API_KEY }), models: claudeModels })
   }
   if (candidates.length > 0) {
-    const baseline = candidates.some((c) => c.id === 'usepod' || c.id === 'anthropic')
+    const baseline = candidates.some((c) => c.id === 'anthropic')
       ? 'claude-sonnet-4-5'
       : (candidates[0].models?.[1]?.model ?? candidates[0].models![0].model)
     return { candidates, baselineModel: baseline }
