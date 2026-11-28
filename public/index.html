@@ -155,7 +155,7 @@
 <nav>
   <div class="brand">shipyard · inference</div>
   <div class="links">
-    <a href="#route">route</a><a href="#reliability">reliability</a><a href="#models">models</a><a href="#settle">pricing</a><a href="#try">connect</a><a href="/manifesto">manifesto</a><a href="/login">sign in</a>
+    <a href="#route">route</a><a href="#reliability">reliability</a><a href="#models">models</a><a href="#settle">pricing</a><a href="#try">connect</a><a href="/manifesto">manifesto</a><a href="/docs">docs</a><a href="/agents.md">agents.md</a><a href="/login">sign in</a>
   </div>
 </nav>
 
@@ -181,12 +181,12 @@
       <p class="hero-sub">
         One endpoint in front of every model — routed to the cheapest capable
         provider, failed over when one blinks, metered per call against a
-        funded <b>payment channel</b>. No subscription, no markup — just
-        <b>cheaper, more reliable inference</b>.
+        funded <b>payment channel</b>. Pay per call in USDC over x402. No
+        subscription or seats — just <b>cheaper, more reliable inference</b>.
       </p>
       <div class="cta">
         <a class="primary" href="/connect">connect a wallet →</a>
-        <a class="quiet" href="/portal/">try the chat portal →</a>
+        <a class="quiet" href="/portal/">chat portal (paused for security update) →</a>
       </div>
     </div>
   </div>
@@ -204,8 +204,11 @@
           <h2>The cheapest capable model. <em>Every call.</em></h2>
           <p>
             Auto-tiering per request, circuit breakers per provider, a failover
-            receipt on every response. Typically <b>70%+ under baseline</b> —
-            and your own model stays yours; routing is opt-in.
+            receipt on every response. In the <b>sourced 1M-in + 1M-out example</b>,
+            Haiku 4.5 at $1/$5 is $6.00 vs direct sonnet-4-5 list $3/$15 = $18.00 —
+            up to ~67% on that comparison, with model choice part of the saving
+            (<a href="/compare.md" style="border-bottom:1px solid rgba(110,130,156,0.4)">compare.md</a>).
+            Your own model stays yours; routing is opt-in.
           </p>
         </div>
         <div class="ledger">
@@ -238,7 +241,7 @@
         <div class="ledger">
           <div class="ledger-head"><span>failover receipts</span><span>x_shipyard</span></div>
           <div class="ledger-row"><span class="who"><b>openai</b> → <b>nous</b></span><span>circuit open</span><span class="num">312<small style="font-size:11px">ms</small></span><span class="tag">ok</span></div>
-          <div class="ledger-row"><span class="who"><b>gpt-5-mini</b> → <b>nano</b></span><span>tier: refactor</span><span class="num">−71%</span><span class="tag">ok</span></div>
+          <div class="ledger-row"><span class="who"><b>sonnet-4-5</b> → <b><a href="/compare.md" style="border-bottom:1px solid rgba(110,130,156,0.4)">haiku-4-5</a></b></span><span>1M in + 1M out · list</span><span class="num">up to ~67%</span><span class="tag">src</span></div>
           <div class="ledger-row"><span class="who"><b>local</b> / ollama</span><span>free tier</span><span class="num">$0.00</span><span class="tag">free</span></div>
         </div>
       </div>
@@ -249,7 +252,7 @@
       <h2>One endpoint. <em>Every model.</em></h2>
       <p>
         Drop-in for anything that speaks OpenAI — Claude Code, your own
-        agents, plain curl. Anthropic, OpenAI, OpenRouter, UsePod, and
+        agents, plain curl. Anthropic, OpenAI, OpenRouter, and
         Nous/Hermes behind one interface, plus your local models for free.
         Keep your own model and API keys; routing is strictly opt-in.
       </p>
@@ -290,9 +293,9 @@ curl <span class="s" id="b2">https://shipyard-inference.vercel.app/v1/chat/compl
           <div class="sec-k">04 — pricing</div>
           <h2>Fund a channel. <em>Settle once.</em></h2>
           <p>
-            No subscription, no seat fees, no markup. Fund a payment channel
-            once in <b>USDC</b> — every call then draws it down off-chain at
-            the provider's own rate, and closing the channel settles the whole
+            Pay per call in USDC over x402. No subscription or seats. Fund a
+            payment channel once in <b>USDC</b> — every call then draws it down off-chain at
+            the routed rate listed below, and closing the channel settles the whole
             session in <b>one on-chain transaction</b>. Spend ceilings per key
             so a runaway agent can't drain you.
           </p>
@@ -317,10 +320,10 @@ npx shipyard-inference <span class="k">connect</span> --url <span class="s" id="
     <footer>
       <div class="cols">
         <div>shipyard · inference — built for the agent stack. framework-agnostic by design.
-          <div style="margin-top:10px;opacity:.7">coming later: earn on the wait — sponsored placements on agent idle time.</div>
+          <div style="margin-top:10px;opacity:.7">for agents: <a href="/agents.md">agents.md</a> · <a href="/llms.txt">llms.txt</a> · <a href="/SKILL.md">SKILL.md</a> · <a href="/docs">docs</a></div>
         </div>
         <div>
-          <a href="https://github.com/BiscayneDev/shipyard-inference" target="_blank" rel="noopener">github</a> &nbsp; <a href="/portal/">portal</a> &nbsp; <a href="/dashboard/">dashboard</a> &nbsp; <a href="/manifesto">manifesto</a> &nbsp; <a href="/login">sign in</a> &nbsp; <a href="/advertise">advertise</a>
+          <a href="https://github.com/BiscayneDev/shipyard-inference" target="_blank" rel="noopener">github</a> &nbsp; <a href="/portal/">portal (paused for security update)</a> &nbsp; <a href="/dashboard/">dashboard</a> &nbsp; <a href="/manifesto">manifesto</a> &nbsp; <a href="/login">sign in</a> &nbsp; <a href="/advertise">advertise</a>
         </div>
       </div>
     </footer>

@@ -567,7 +567,7 @@ footer{color:var(--muted);font-size:13px;padding:34px 0 0;border-top:1px solid v
 const navHtml = (active: string): string => {
   const link = (href: string, id: string, label: string): string =>
     `<a href="${href}"${id === active ? ' class="active"' : ''}>${label}</a>`
-  return `<header class="tnav"><a class="brand" href="/"><span class="sig">◢</span> shipyard <span class="dim">·</span> inference</a><div class="lnk">${link('/keys', 'keys', 'keys')}${link('/connect', 'connect', 'connect')}${link('/playground', 'playground', 'playground')}${link('/pricing', 'pricing', 'pricing')}${link('/me', 'me', 'usage')}${link('/dashboard/', 'dashboard', 'dashboard')}</div></header>`
+  return `<header class="tnav"><a class="brand" href="/"><span class="sig">◢</span> shipyard <span class="dim">·</span> inference</a><div class="lnk">${link('/keys', 'keys', 'keys')}${link('/connect', 'connect', 'connect')}${link('/playground', 'playground', 'playground')}${link('/pricing', 'pricing', 'pricing')}${link('/me', 'me', 'usage')}${link('/dashboard/', 'dashboard', 'dashboard')}${link('/docs', 'docs', 'docs')}${link('/agents.md', 'agents', 'agents.md')}</div></header>`
 }
 
 // ---------------------------------------------------------------------------
@@ -1333,7 +1333,7 @@ ${TERMINAL_FONTS}
 ${navHtml('advertise')}
 <span class="pill"><span class="blip"></span> first-price auction · USDC settlement · agentic clicks</span>
 <h1>Advertise on the wait.</h1>
-<p class="sub">Your line becomes the agent's <strong>spinner</strong> while it thinks — never in the prompt, never in context. Developers keep <strong>50%</strong> of every dollar. A "click" is an agent actually calling your x402 endpoint; highest bid serves first.</p>
+<p class="sub">Your line becomes the agent's <strong>spinner</strong> while it thinks — never in the prompt, never in context. A "click" is an agent actually calling your x402 endpoint; highest bid serves first.</p>
 <div class="card">
   <label for="logo">Logo <span class="muted">— a glyph/emoji that leads your line (optional)</span></label><input id="logo" maxlength="4" placeholder="🟨" style="max-width:120px"/>
   <label for="line">Creative — the sponsored line <span id="cc" class="muted"></span></label><input id="line" maxlength="80" placeholder="Try Acme Vector DB — first 1M vectors free"/>
@@ -1511,7 +1511,7 @@ function feeComparisonSection(rates: Array<{ in: number; out: number; model: str
           const at = (pct: number) => (runUsd * (1 + pct)).toFixed(2)
           return (
             `One run of <code>${cheapest.model}</code> at 1M tokens in + 1M out draws down <code class="mono">$${runUsd}</code> at the list price above — ` +
-            `<span class="mono">$${runUsd}</span>, exactly, since each call pays its own metered cost with no fee layer on top. ` +
+            `<span class="mono">$${runUsd}</span>, exactly, since each call draws its own metered cost from the channel. ` +
             `Buying that same $${runUsd} of inference as credits on a router charging the platform fees quoted below would price the credit purchase at $${at(0.055)} (5.5%) or $${at(0.08)} (8%).`
           )
         })()
@@ -1521,7 +1521,7 @@ function feeComparisonSection(rates: Array<{ in: number; out: number; model: str
     <thead><tr><th></th><th>Shipyard Inference <span class="tier">x402</span></th><th>Hosted routers <span class="tier">e.g. OpenRouter</span></th></tr></thead>
     <tbody>
       <tr><td class="mono">Token price</td><td>Provider list price — the routed rates above, verbatim</td><td>Provider list price, passed through</td></tr>
-      <tr><td class="mono">Platform fee</td><td>None — no fee layer between you and the meter</td><td>A percentage when you buy credits: 5.5% on Standard, 8% on Business, 5% on crypto top-ups, per OpenRouter's public pricing page (their cards also carry a $0.80 minimum)</td></tr>
+      <tr><td class="mono">Platform fee</td><td>Per-call USDC drawdown at the routed list price; no credit purchase</td><td>A percentage when you buy credits: 5.5% on Standard, 8% on Business, 5% on crypto top-ups, per OpenRouter's public pricing page (their cards also carry a $0.80 minimum)</td></tr>
       <tr><td class="mono">When it charges</td><td>Per call: the run's exact list-price cost draws down off-chain from your prepaid USDC channel; closing the channel does the one on-chain settle. Frequent small calls pay the chain once, not 5.5% each</td><td>Per credit top-up (the fee) plus the metered tokens on every call</td></tr>
       <tr><td class="mono">Your balance</td><td>On-chain USDC you control in your own channel</td><td>Prepaid credits held by the router</td></tr>
     </tbody>
@@ -1552,11 +1552,11 @@ ${TERMINAL_FONTS}
 ${navHtml('pricing')}
 <span class="pill"><span class="blip"></span> pay per call · usdc on solana · no subscription</span>
 <h1 class="big">Pay per call. <em>Nothing else.</em></h1>
-<p class="sub">No seats, no tiers, no markup. Every request settles in USDC over x402 at the provider's own rate — and routing picks the cheapest capable model, so the price you see is the price after the savings.</p>
+<p class="sub">Pay per call in USDC over x402. No subscription or seats. Routing picks the cheapest capable model; pinned models stay pinned. See the <a href="/compare.md">sourced comparison</a> for the math.</p>
 <div class="feat">
   <div class="card"><div class="fv">$0.00</div><div class="fk">subscription fee</div></div>
-  <div class="card"><div class="fv">−71%</div><div class="fk">typical vs baseline</div></div>
-  <div class="card"><div class="fv">0%</div><div class="fk">gateway markup</div></div>
+  <div class="card"><a href="/compare.md"><div class="fv">up to ~67%</div><div class="fk">vs direct sonnet-4-5 list →</div></a></div>
+  <div class="card"><div class="fv">USDC</div><div class="fk">per call over x402</div></div>
 </div>
 <div class="card">
   <strong>Routed model rates</strong> <span class="muted">— per 1M tokens, live from the gateway's candidate configs. These are the exact numbers routing decisions are made on.</span>
@@ -1566,7 +1566,7 @@ ${navHtml('pricing')}
 ${rows}${hasLocal ? '\n      <tr><td class="mono">local / ollama</td><td><span class="tier">free</span></td><td class="mono">$0.00</td><td class="mono">$0.00</td><td class="mono muted">your hardware</td></tr>' : ''}
     </tbody>
   </table>
-  <p class="note">The <strong>baseline</strong> for savings is a direct call to <code>claude-sonnet-4-5</code> — what the same request would cost at provider list price, called direct. Request <code>model: auto</code> and the gateway tiers down when a cheaper model can handle the work; pin a model and it stays pinned.</p>
+  <p class="note">One sourced comparison: at 1M in + 1M out, <code>claude-haiku-4-5</code> at $1/$5 is <code>$6.00</code> vs direct <code>claude-sonnet-4-5</code> list at $3/$15 = <code>$18.00</code> — up to ~67% on that comparison. Model choice is part of the saving; a same-tier pinned baseline can be lower. <a href="/compare.md">Full comparison →</a></p>
 </div>
 <div class="card">
   <strong>Spend ceilings, per key</strong> <span class="muted">— a runaway agent can't drain you</span>
@@ -1581,7 +1581,7 @@ ${feeComparisonSection()}
   <strong>Zero data retention</strong> <span class="muted">— metadata is all we keep</span>
   <p class="note">Every request leaves exactly one record: model, provider, tier, token counts, cost, billing outcome, and timings (time-to-first-token, duration). That's it. <strong>The prompt text, the completion, and request/response bodies are never stored</strong> — not in usage telemetry, not in the console feed, nowhere. Retention is a bounded ring: 5,000 entries over 24 hours, then gone. The guarantee is tested, not promised — the zero-retention contract is asserted in the gateway's own test suite (see <code>docs/zdr.md</code>), and any request is auditably retrievable by id at <code>GET /v1/requests/:id</code>.</p>
 </div>
-<p class="note" style="opacity:.75">Coming later: earn on the wait — sponsored placements on agent idle time. <a href="/advertise">Advertiser? Get in early →</a></p>
+<p class="note" style="opacity:.75">For agents: <a href="/agents.md">agents.md</a> · <a href="/llms.txt">llms.txt</a> · <a href="/SKILL.md">SKILL.md</a> · <a href="/docs">docs</a></p>
 </div></body></html>`
 
 // ---------------------------------------------------------------------------
