@@ -1,6 +1,6 @@
 # Connect · Shipyard Inference
 
-Point any OpenAI-compatible client at one URL. Use `model: "auto"` for cost-aware routing; pin a model and it stays pinned. Calls settle per request in USDC on Solana over x402; there is 0% gateway markup.
+Point any OpenAI-compatible client at one URL. Use `model: "auto"` for cost-aware routing; pin a model and it stays pinned. Pay per call in USDC over x402. No subscription or seats.
 
 Base URL: `https://shipyard-inference.vercel.app/v1`. See `/docs/quickstart.md` for OpenAI SDK, curl, Claude Code, Cursor, and Continue config.
 
@@ -18,7 +18,7 @@ Base URL: `https://shipyard-inference.vercel.app/v1`. See `/docs/quickstart.md` 
 
 ## What you get
 
-- One OpenAI-compatible endpoint for Anthropic, OpenAI, OpenRouter, UsePod, Nous/Hermes, and local Ollama models. `GET /v1/models` is public and read-only.
+- One OpenAI-compatible endpoint for Anthropic, OpenAI, OpenRouter, Nous/Hermes, and local Ollama models. `GET /v1/models` is public and read-only.
 - Failover with an `x-shipyard-*` receipt on responses.
 - Per-key spend ceilings so a runaway agent cannot drain the balance.
 - Zero data retention: request metadata only, 5,000-entry / 24-hour ring, retrievable by id at `GET /v1/requests/:id`.

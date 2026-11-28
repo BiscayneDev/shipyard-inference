@@ -1,6 +1,6 @@
 # Pricing · Shipyard Inference
 
-Every request is billed at the routed model's provider list price. **0% gateway markup**, no subscription, no per-seat fee. Inference does not earn a spread; revenue later comes from advertiser-funded sponsored placements.
+Pay per call in USDC over x402. No subscription or seats. Rates for routed models are listed below; pin a model and it stays pinned.
 
 ## Routed model rates (per 1M tokens)
 
@@ -25,7 +25,7 @@ Source for the curated alias and baseline: `app.ts:127-129` (gateway candidate c
 
 ## Savings baseline
 
-The "−71% typical vs baseline" figure uses a direct call to `claude-sonnet-4-5` at $3/$15 per 1M as the baseline. At 1M in + 1M out, routing to `claude-haiku-4-5` costs $6.00 vs $18.00 (−66.7%). A **same-tier pinned baseline may be lower**: e.g. `anthropic/claude-sonnet-5` is $2/$10 ($12.00 at the same volume), so part of the headline saving is model choice, not routing alone. Do not quote −71% as a guaranteed routing discount.
+At 1M in + 1M out, `claude-haiku-4-5` at $1/$5 is **$6.00** vs direct `claude-sonnet-4-5` list at $3/$15 = **$18.00** — up to ~67% on that comparison. A **same-tier pinned baseline may be lower**: e.g. `anthropic/claude-sonnet-5` is $2/$10 ($12.00 at the same volume), so model choice is part of the saving. See `/compare.md` for sources. Do not quote one figure as a guaranteed routing discount.
 
 ## Spend ceilings, per key
 
@@ -33,11 +33,11 @@ Each API key carries its own spend breaker. Crossing it returns **402** with `er
 
 ## Settlement fees
 
-The payment rail is x402 on Solana. Each call draws its exact metered cost off-chain from a prepaid USDC channel; closing the channel performs the one on-chain settle. There is no platform percentage and no minimum top-up on the inference side — the price you see is the price you pay.
+The payment rail is x402 on Solana. Each call draws its exact metered cost off-chain from a prepaid USDC channel; closing the channel performs the one on-chain settle. Pay per call in USDC over x402. No subscription or seats.
 
 Worked example (derived from the routed rates above): one run of `gpt-4.1-nano` at 1M tokens in + 1M out draws down **$0.50** exactly ($0.10 + $0.40). Buying that same $0.50 of inference as credits on a router charging OpenRouter's quoted 5.5% Standard fee would cost **$0.53** (+$0.03); at the 8% Business fee, **$0.54**. OpenRouter's FAQ also states a $0.80 minimum on its credit purchase fee, which would dominate a top-up this small. Sources: `https://openrouter.ai/pricing/` and `https://openrouter.ai/docs/faq` (checked 2026-11-27).
 
-A credit-fee model is a fair way to run a router, and OpenRouter passes token prices through honestly. The difference is architectural: x402 makes payment per-request over a channel instead of prepaid credits carrying a percentage, so small calls do not each attract a fee layer or a minimum.
+A credit-fee model is a fair way to run a router, and OpenRouter passes token prices through honestly. The difference is architectural: x402 makes payment per-request over a channel instead of prepaid credits carrying a percentage, so small calls are not subject to a credit-purchase percentage or minimum.
 
 ## Zero data retention
 

@@ -1,5 +1,5 @@
 # Shipyard Inference
-> OpenAI-compatible inference gateway. One endpoint, cost-aware routing with `model: auto`, per-call USDC settlement over x402 on Solana, and 0% gateway markup. Inference itself earns no spread; revenue later comes from advertiser-funded sponsored placements.
+> OpenAI-compatible inference gateway. One endpoint, cost-aware routing with `model: auto`, per-call USDC settlement over x402 on Solana. Pay per call in USDC over x402. No subscription or seats.
 
 Base URL: https://shipyard-inference.vercel.app
 Gateway: `/v1` (OpenAI-compatible). `GET /v1/models` is public — no key needed.

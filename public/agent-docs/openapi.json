@@ -3,7 +3,7 @@
   "info": {
     "title": "Shipyard Inference API",
     "version": "0.21.1",
-    "description": "OpenAI-compatible inference gateway with cost-aware routing and per-call USDC settlement over x402 on Solana. 0% gateway markup. Base URL: https://shipyard-inference.vercel.app. Agent procedure: /agents.md. Pause state: /portal/ returns 503 and self-serve key creation is closed; existing keys keep working."
+    "description": "OpenAI-compatible inference gateway with cost-aware routing and per-call USDC settlement over x402 on Solana. Pay per call in USDC over x402. No subscription or seats. Base URL: https://shipyard-inference.vercel.app. Agent procedure: /agents.md. Pause state: /portal/ returns 503 and self-serve key creation is closed; existing keys keep working."
   },
   "servers": [{ "url": "https://shipyard-inference.vercel.app" }],
   "paths": {

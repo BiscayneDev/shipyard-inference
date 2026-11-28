@@ -17,7 +17,7 @@ Identical workload for every row: **1,000,000 input tokens + 1,000,000 output to
 
 | Route | Fee on inference | Fee on funding | Source | Checked |
 | --- | --- | --- | --- | --- |
-| Shipyard Inference | 0% markup; metered cost drawn from a USDC channel | None on the inference side; one on-chain settle per channel close | Gateway rate config + `/pricing` settlement section | 2026-11-27 |
+| Shipyard Inference | Pay per call in USDC over x402; no subscription or seats | Metered cost drawn from a USDC channel; one on-chain settle per channel close | Gateway rate config + `/pricing` settlement section | 2026-11-27 |
 | OpenRouter | 0% token markup (provider prices passed through) | 5.5% Standard, 8% Business on credit purchases; 5% crypto; $0.80 minimum on Standard purchases per FAQ | [OpenRouter pricing](https://openrouter.ai/pricing/), [FAQ](https://openrouter.ai/docs/faq) | 2026-11-27 |
 | Direct provider | List price | Not stated (billing is account-based; no x402 channel) | [Claude API pricing](https://platform.claude.com/docs/en/about-claude/pricing) | 2026-11-27 |
 
@@ -32,8 +32,8 @@ One run of `gpt-4.1-nano` at 1M in + 1M out is **$0.50** at Shipyard's routed li
 
 ## Reading the numbers honestly
 
-- The "−71%" figure on the homepage uses a direct `claude-sonnet-4-5` call at $3/$15 as its baseline. At 1M+1M, $6.00 vs $18.00 is **−66.7%**; the published −71% is a typical-workload claim, not a guaranteed routing discount.
+- The sourced comparison uses a direct `claude-sonnet-4-5` call at $3/$15 as its baseline. At 1M in + 1M out, `claude-haiku-4-5` at $1/$5 is $6.00 vs $18.00 — up to ~67% on that comparison, with model choice part of the saving. Do not quote one figure as a guaranteed routing discount.
 - A **same-tier pinned baseline may be lower**: `anthropic/claude-sonnet-5` is $2/$10 ([Claude API pricing](https://platform.claude.com/docs/en/about-claude/pricing), checked 2026-11-27) vs the $3/$15 baseline. Against that same-tier price, the saving from routing alone is smaller.
 - Haiku 4.5 is $1/$5 under both ids (curated alias and provider-native). The alias carried a stale $0.80/$4 (the older Haiku 3.5 rate) until 2026-11-27, when it was corrected against Anthropic's pricing page. On Haiku 4.5 Inference is at provider list price, not below it.
-- Shipyard Inference has **0% markup** on routed calls and no spread; it does not earn revenue from the difference between what you pay and what the provider is paid. Revenue later comes from advertiser-funded sponsored placements.
+- Shipyard Inference charges per call in USDC over x402. No subscription or seats.
 - Provider list prices change. Re-check the linked sources and `GET /v1/models` before relying on any figure here.

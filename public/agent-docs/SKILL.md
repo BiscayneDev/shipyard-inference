@@ -6,7 +6,7 @@ description: Connect to Shipyard Inference's OpenAI-compatible gateway with x402
 # Shipyard Inference
 
 One endpoint in front of many models: `https://shipyard-inference.vercel.app/v1`.
-OpenAI-compatible. `model: "auto"` picks the cheapest capable model and fails over; pinned models stay pinned. 0% gateway markup — revenue later comes from advertiser-funded sponsored placements, not a spread on routed calls.
+OpenAI-compatible. `model: "auto"` picks the cheapest capable model and fails over; pinned models stay pinned. Pay per call in USDC over x402. No subscription or seats.
 
 ## Use when
 
