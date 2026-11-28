@@ -1,4 +1,4 @@
-import { NoCapableModelError } from '../router/errors.js'
+import { NoCapableModelError, isContentPolicyBlocked } from '../router/errors.js'
 import { SpendCapError, PaymentError } from '../payment/types.js'
 import type { AnthropicErrorBody } from './types.js'
 
@@ -21,6 +21,10 @@ export function toAnthropicError(err: unknown): { status: number; body: Anthropi
   } else if (err instanceof PaymentError) {
     status = 402
     type = 'billing_error'
+  } else if (isContentPolicyBlocked(err)) {
+    const upstream = (err as { status?: unknown }).status
+    status = typeof upstream === 'number' && upstream >= 400 && upstream < 500 ? upstream : 400
+    type = 'content_policy_blocked'
   } else {
     const upstream = (err as { status?: unknown }).status
     if (typeof upstream === 'number') {

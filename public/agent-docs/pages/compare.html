@@ -17,24 +17,25 @@ a{color:var(--term)}.note{font-size:13px;color:var(--muted)}.good{color:var(--gr
 @media(max-width:700px){table{font-size:11px}th,td{padding:7px 5px}}
 </style></head><body><div class="wrap">
 <header class="tnav"><a class="brand" href="/"><span class="sig">◢</span> shipyard <span class="dim">·</span> inference</a><nav class="lnk"><a href="/pricing">pricing</a><a href="/connect">connect</a><a href="/docs/quickstart">quickstart</a><a href="/compare">compare</a><a href="/agents.md">agents.md</a><a href="/manifesto">manifesto</a></nav></header>
-<span class="pill"><span class="blip"></span> sourced · identical workload · checked 2026-11-27</span>
+<span class="pill"><span class="blip"></span> sourced · identical workload · checked 2026-11-28</span>
 <h1>Compare, <em>honestly.</em></h1>
 <p class="sub">Same model class, same token volume: <strong>1M input + 1M output</strong>. Every figure has a source and a date. Where we don't know, we say so.</p>
 <div class="card"><strong>Token prices</strong>
 <table><thead><tr><th>Route</th><th>Model</th><th class="num">In /1M</th><th class="num">Out /1M</th><th class="num">Run</th><th>Source</th></tr></thead><tbody>
-<tr><td class="mono">Inference · auto</td><td>claude-haiku-4-5 (curated alias)</td><td class="num">$1.00</td><td class="num">$5.00</td><td class="num">$6.00</td><td><a href="https://github.com/BiscayneDev/shipyard-inference/blob/main/app.ts">gateway config · app.ts:128</a></td></tr>
-<tr><td class="mono">Inference · pinned</td><td>anthropic/claude-haiku-4-5-20251001</td><td class="num">$1.00</td><td class="num">$5.00</td><td class="num">$6.00</td><td><a href="https://github.com/BiscayneDev/shipyard-inference/blob/main/src/providers/hopscotch.ts">hopscotch.ts:13</a></td></tr>
+<tr><td class="mono">Inference · auto</td><td>claude-haiku-4-5 (curated alias)</td><td class="num">$1.00</td><td class="num">$5.00</td><td class="num">$6.00</td><td><a href="https://platform.claude.com/docs/en/about-claude/pricing">Claude API pricing</a></td></tr>
+<tr><td class="mono">Inference · pinned</td><td>anthropic/claude-haiku-4-5-20251001</td><td class="num">$1.00</td><td class="num">$5.00</td><td class="num">$6.00</td><td><a href="https://platform.claude.com/docs/en/about-claude/pricing">Claude API pricing</a></td></tr>
+<tr><td class="mono">Inference · nous</td><td>anthropic/claude-haiku-4.5</td><td class="num">$0.80</td><td class="num">$4.00</td><td class="num">$4.80</td><td><a href="https://inference-api.nousresearch.com/v1/models">Nous Portal API (~20% under list)</a></td></tr>
 <tr><td class="mono">OpenRouter</td><td>Anthropic Haiku 4.5 class</td><td class="num">$1.00</td><td class="num">$5.00</td><td class="num">$6.00</td><td><a href="https://openrouter.ai/docs/faq">OpenRouter FAQ</a></td></tr>
 <tr><td class="mono">Direct · Anthropic</td><td>Claude Haiku 4.5</td><td class="num">$1.00</td><td class="num">$5.00</td><td class="num">$6.00</td><td><a href="https://platform.claude.com/docs/en/about-claude/pricing">Claude API pricing</a></td></tr>
-<tr><td class="mono">Inference · baseline</td><td>claude-sonnet-4-5</td><td class="num">$3.00</td><td class="num">$15.00</td><td class="num">$18.00</td><td><a href="https://github.com/BiscayneDev/shipyard-inference/blob/main/app.ts">gateway config · app.ts:129</a></td></tr>
-</tbody></table><p class="note">Sources checked 2026-11-27. Haiku 4.5 is $1/$5 under both ids; the curated alias carried a stale $0.80/$4 until it was corrected on 2026-11-27.</p></div>
+<tr><td class="mono">Inference · baseline</td><td>claude-sonnet-4-5</td><td class="num">$3.00</td><td class="num">$15.00</td><td class="num">$18.00</td><td><a href="https://platform.claude.com/docs/en/about-claude/pricing">Claude API pricing</a></td></tr>
+</tbody></table><p class="note">Sources checked 2026-11-28. Haiku 4.5 is $1/$5 under both direct/Hopscotch ids; Nous Portal meters <code>anthropic/claude-haiku-4.5</code> at $0.80/$4.00 (~20% below list).</p></div>
 <div class="card"><strong>Platform and settlement fees</strong>
 <table><thead><tr><th>Route</th><th>Inference markup</th><th>Fee on funding</th><th>Source</th></tr></thead><tbody>
 <tr><td class="mono">Inference · x402</td><td>0%</td><td>None on the inference side; one on-chain settle per channel close</td><td><a href="/pricing">/pricing</a></td></tr>
 <tr><td class="mono">OpenRouter</td><td>0% token markup</td><td>5.5% Standard, 8% Business, 5% crypto on credit purchases; $0.80 minimum per FAQ</td><td><a href="https://openrouter.ai/pricing/">pricing</a> · <a href="https://openrouter.ai/docs/faq">FAQ</a></td></tr>
 <tr><td class="mono">Direct provider</td><td>List price</td><td>Not stated</td><td><a href="https://platform.claude.com/docs/en/about-claude/pricing">Claude API pricing</a></td></tr>
 </tbody></table>
-<p class="note">Worked math: one <code>gpt-4.1-nano</code> run at 1M+1M is <strong>$0.50</strong> exactly. Buying $0.50 of credits at OpenRouter's Standard 5.5% fee costs $0.53; at Business 8%, $0.54 — before the FAQ's $0.80 minimum. Full derivation on <a href="/pricing">/pricing</a>.</p></div>
+<p class="note">Worked math: one <code>gpt-4o-mini</code> run at 1M+1M is <strong>$0.75</strong> ($0.15 + $0.60) exactly. Buying $0.75 of credits at OpenRouter's Standard 5.5% fee costs $0.79; at Business 8%, $0.81 — before the FAQ's $0.80 minimum. Full derivation on <a href="/pricing">/pricing</a>.</p></div>
 <div class="card"><strong>Where they are better</strong>
 <p class="note"><strong>OpenRouter:</strong> 600+ models, multiple providers per model, unified UI, aggregated billing, budgets and analytics. If you need breadth behind one account, that wins.</p>
 <p class="note"><strong>Direct provider:</strong> first-party account, native model features and release cadence, provider contracts. If you only use one model, going direct is simpler.</p></div>

@@ -632,9 +632,19 @@ export class Router implements LLMProvider {
     // fallback after a failure or timeout, never as the first attempt.
     const ceiling = hints0?.maxTier ?? taskClassMaxTier(hints0?.taskClass, d?.confidence)
     if (tier === undefined && !hints0?.minTier && !ceiling) return { params }
+    // Opt-in session hysteresis: never drop below the session's previous tier
+    // (unless an explicit client maxTier forces a lower ceiling), preventing
+    // standard -> economy -> standard thrash on short tool-less turns.
+    const sessionFloor = hints0?.session?.previousTier
+    const effectiveMinTier =
+      hints0?.minTier && sessionFloor
+        ? TIER_RANK[hints0.minTier] >= TIER_RANK[sessionFloor]
+          ? hints0.minTier
+          : sessionFloor
+        : (hints0?.minTier ?? sessionFloor)
     // The emitted tier is the one routing actually uses; `decidedTier` keeps
     // the pre-clamp call.
-    const finalTier = clampTier(tier, hints0?.minTier, ceiling)
+    let finalTier = clampTier(tier, effectiveMinTier, ceiling)
     const event: TierDecidedEvent | undefined = d
       ? {
           type: 'tier_decided',
@@ -651,7 +661,15 @@ export class Router implements LLMProvider {
           ...(d.cached !== undefined ? { cached: d.cached } : {}),
           ...(d.escalated ? { escalated: true } : {}),
         }
-      : undefined
+      : finalTier !== undefined
+        ? {
+            type: 'tier_decided',
+            tier: finalTier,
+            source: 'structural',
+            ...(tier !== undefined ? { structuralTier: tier } : {}),
+            ...(tier !== undefined && finalTier !== tier ? { decidedTier: tier, clamped: true } : {}),
+          }
+        : undefined
     if (finalTier === undefined && !ceiling) return { params, ...(event ? { event } : {}) }
     return {
       params: {

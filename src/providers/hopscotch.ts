@@ -1,73 +1,16 @@
 import type { ModelMetadata, ProviderCandidate } from '../router/candidates.js'
+import { catalogModelsForRoute } from '../catalog/models.js'
 import { OpenAIProvider } from './openai.js'
 
 /** Hopscotch's OpenAI-compatible API endpoint. */
 export const HOPSCOTCH_BASE_URL = 'https://api.hopscotchlabs.ai/v1'
 
 /**
- * Small, verified starter catalog from GET /v1/models on 2026-09-21.
- * Hopscotch expects every model in provider/model form.
+ * Verified Hopscotch model catalog, derived from the single sourced catalog
+ * (`src/catalog/models.ts`) so per-token prices never live in two places.
+ * Hopscotch expects every model in `provider/model` form.
  */
-export const HOPSCOTCH_MODELS: ModelMetadata[] = [
-  {
-    model: 'anthropic/claude-haiku-4-5-20251001',
-    inputCostPerMTok: 1,
-    outputCostPerMTok: 5,
-    cacheReadCostPerMTok: 0.1,
-    cacheWriteCostPerMTok: 1.25,
-    contextWindow: 200_000,
-    tier: 'economy',
-    capabilities: ['tools', 'json', 'vision'],
-  },
-  {
-    model: 'anthropic/claude-sonnet-5',
-    inputCostPerMTok: 2,
-    outputCostPerMTok: 10,
-    cacheReadCostPerMTok: 0.2,
-    cacheWriteCostPerMTok: 2.5,
-    contextWindow: 1_000_000,
-    tier: 'frontier',
-    capabilities: ['tools', 'json', 'vision'],
-  },
-  {
-    model: 'openai-main/gpt-4o-mini',
-    inputCostPerMTok: 0.15,
-    outputCostPerMTok: 0.6,
-    cacheReadCostPerMTok: 0.075,
-    contextWindow: 128_000,
-    tier: 'economy',
-    capabilities: ['tools', 'json', 'vision'],
-  },
-  {
-    model: 'openai-main/gpt-5',
-    inputCostPerMTok: 1.25,
-    outputCostPerMTok: 10,
-    cacheReadCostPerMTok: 0.125,
-    contextWindow: 400_000,
-    tier: 'frontier',
-    capabilities: ['tools', 'json', 'vision'],
-  },
-  {
-    model: 'google-aistudio/gemini-3.1-flash-lite',
-    inputCostPerMTok: 0.25,
-    outputCostPerMTok: 1.5,
-    cacheReadCostPerMTok: 0.025,
-    cacheWriteCostPerMTok: 0.25,
-    contextWindow: 1_048_576,
-    tier: 'economy',
-    capabilities: ['json', 'vision'],
-  },
-  {
-    model: 'google-aistudio/gemini-3.5-flash-lite',
-    inputCostPerMTok: 0.3,
-    outputCostPerMTok: 2.5,
-    cacheReadCostPerMTok: 0.03,
-    cacheWriteCostPerMTok: 0.3,
-    contextWindow: 1_048_576,
-    tier: 'standard',
-    capabilities: ['json', 'vision'],
-  },
-]
+export const HOPSCOTCH_MODELS: ModelMetadata[] = catalogModelsForRoute('hopscotch')
 
 export interface HopscotchProviderOptions {
   apiKey?: string

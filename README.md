@@ -8,8 +8,8 @@ handles payment, instead of you wiring up each provider yourself.
 
 **What it does:**
 
-1. **Routes to the cheapest capable model.** Simple requests go to a cheap model,
-   hard ones to a premium model — same result, smaller bill.
+1. **Routes to the cheapest capable model.** Simple requests go to an economy model,
+   hard ones to a standard or frontier model — metered per token.
 2. **Never leaves your app stranded.** If a provider is down, rate-limited, or
    deprecates a model, it automatically fails over to another.
 3. **Lets the app pay per request, in crypto.** Settle each call with USDC on
@@ -162,8 +162,9 @@ The dashboard shows requests/RPM, token volume, error rate, p50/p95/p99 latency,
 gross margin**, cache hit / failover / retry rates, a time series, per-model / provider /
 user / deployment breakdowns, reliability, recent usage, and **billing & settlement**
 (settled USDC, stuck settlements, and live treasury balance with explorer links).
-Revenue is modeled in the hub from `SHIPYARD_MARGIN_PCT`
-(`min(actual·(1+margin), baseline)`, Dock's M2 rule) so consumers need zero billing
+Revenue is modeled in the hub from `SHIPYARD_MARGIN_PCT` (default `0`, so modeled
+revenue equals actual provider cost; operators may set `SHIPYARD_MARGIN_PCT` as an
+explicit override, capped at `min(actual·(1+margin), baseline)`). Consumers need zero billing
 wiring; settlements report the real money. Telemetry persists to disk
 (`SHIPYARD_OPERATOR_DATA_DIR`, append-only JSONL) and the hub replays the recent window
 on restart. Set `SHIPYARD_TREASURY_WALLET` (+ `SHIPYARD_SETTLE_NETWORK`/`_RPC_URL`) to
@@ -292,6 +293,7 @@ The default `costOptimized()` strategy routes each request to the cheapest
 import {
   Router,
   AnthropicProvider,
+  DIRECT_ANTHROPIC_MODELS,
   costOptimized,
 } from 'shipyard-inference'
 
@@ -300,10 +302,7 @@ const router = new Router({
     {
       id: 'anthropic',
       provider: new AnthropicProvider({ apiKey: process.env.ANTHROPIC_API_KEY }),
-      models: [
-        { model: 'claude-haiku-4-5', inputCostPerMTok: 1, outputCostPerMTok: 5, contextWindow: 200_000, tier: 'economy', capabilities: ['tools'] },
-        { model: 'claude-sonnet-4-5', inputCostPerMTok: 3, outputCostPerMTok: 15, contextWindow: 200_000, tier: 'standard', capabilities: ['tools'] },
-      ],
+      models: DIRECT_ANTHROPIC_MODELS, // sourced from src/catalog/models.ts
     },
   ],
   strategy: costOptimized(),

@@ -41,6 +41,26 @@ export * from './tender/index.js'
 // Cost-aware routing
 export * from './router/index.js'
 
+// Single sourced model catalog
+export {
+  CATALOG,
+  SOURCED_CLOUD_MODELS,
+  PUBLISHED_PRICING_ROWS,
+  DIRECT_ANTHROPIC_MODELS,
+  DIRECT_OPENAI_MODELS,
+  CURATED_CATALOG_CHECKED_AT,
+  catalogModelsForRoute,
+  findCatalogRow,
+  toModelMetadata,
+  hardwareFitForLadderModel,
+} from './catalog/models.js'
+export type {
+  CatalogEntry,
+  CatalogRoute,
+  HardwareFit,
+  SourcedModelRow,
+} from './catalog/models.js'
+
 // Typed-decision inference — System One models (TypeSafe Jev et al.)
 export * from './decisions/index.js'
 

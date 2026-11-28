@@ -1,4 +1,5 @@
 import type { ProviderCandidate, ModelMetadata, ModelTier } from '../router/candidates.js'
+import { CURATED_CATALOG_CHECKED_AT, findCatalogRow, type CatalogRoute } from '../catalog/models.js'
 import type { AutoTierResult } from '../router/jev-tier.js'
 import type { RoutingStrategy } from '../router/strategy.js'
 import type { RouterEvent } from '../router/router.js'
@@ -14,6 +15,7 @@ import type { ProjectCapsConfig } from './project-caps.js'
 import type { ProviderHealthTracker } from '../router/health.js'
 import type { CreditStore } from '../tender/credit-store.js'
 import type { ConversationAnchorStore } from './anchor.js'
+import type { SessionPinStore } from './session-pin.js'
 import type { ChannelStore } from './channels.js'
 
 /** A verified x402 payment collected for one request. */
@@ -26,9 +28,26 @@ export interface X402PaymentInfo {
   amountUsdc: number
 }
 
+export interface GatewayModelMetadata {
+  route: string
+  input_per_mtok: number | null
+  output_per_mtok: number | null
+  cache_read_per_mtok: number | null
+  context_window: number | null
+  tier: ModelTier | 'auto' | 'decision'
+  tools: boolean
+  reasoning: boolean
+  source_url: string | null
+  checked_at: string | null
+  aliases?: string[]
+  vendor_list_input_per_mtok?: number
+  vendor_list_output_per_mtok?: number
+}
+
 export interface GatewayModel {
   id: string
   ownedBy?: string
+  x_shipyard?: GatewayModelMetadata
 }
 
 /**
@@ -246,6 +265,13 @@ export interface GatewayConfig {
    */
   conversationAnchor?: ConversationAnchorStore
   /**
+   * Opt-in session pinning store (`x-shipyard-session` header or
+   * `shipyard.session` body flag). Defaults to an internal bounded
+   * `MemorySessionPinStore`; pass `false` to disable or a custom
+   * `SessionPinStore` for shared persistence.
+   */
+  sessionPinStore?: SessionPinStore | false
+  /**
    * Payment-channel registry (x402 `upto`). When set, an upto-scheme top-up
    * records the on-chain channel opened for the key here, so the key's balance
    * is provably backed by on-chain escrow (not a server float) and the channel
@@ -300,32 +326,127 @@ export interface SpendConfig {
   ratePerMinute?: { ceilingUsd: number }
 }
 
+const GATEWAY_DOC_SOURCE_URL = 'https://shipyard-inference.vercel.app/pricing.md'
+const TYPESAFE_DOC_SOURCE_URL = 'https://api.typesafe.ai/v1/systemone'
+
+function buildModelXShipyard(
+  id: string,
+  ownedBy: string | undefined,
+  declared: ModelMetadata | undefined,
+  overrides: Record<string, Partial<ModelMetadata>> | undefined,
+): GatewayModelMetadata {
+  if (id === 'auto' || id === 'shipyard-auto') {
+    return {
+      route: 'auto',
+      input_per_mtok: null,
+      output_per_mtok: null,
+      cache_read_per_mtok: null,
+      context_window: null,
+      tier: 'auto',
+      tools: true,
+      reasoning: true,
+      source_url: GATEWAY_DOC_SOURCE_URL,
+      checked_at: CURATED_CATALOG_CHECKED_AT,
+    }
+  }
+
+  const routeHint =
+    ownedBy === 'anthropic' ||
+    ownedBy === 'openai' ||
+    ownedBy === 'hopscotch' ||
+    ownedBy === 'nous' ||
+    ownedBy === 'openrouter' ||
+    ownedBy === 'ollama'
+      ? (ownedBy as CatalogRoute)
+      : undefined
+  const cat = findCatalogRow(id, routeHint)
+  const ov = overrides?.[id]
+
+  const inp = declared?.inputCostPerMTok ?? ov?.inputCostPerMTok ?? cat?.inputCostPerMTok
+  const out = declared?.outputCostPerMTok ?? ov?.outputCostPerMTok ?? cat?.outputCostPerMTok
+  const cacheRead =
+    declared?.cacheReadCostPerMTok ??
+    ov?.cacheReadCostPerMTok ??
+    (cat ? cat.cacheReadCostPerMTok : undefined)
+  const ctx = declared?.contextWindow ?? ov?.contextWindow ?? cat?.contextWindow
+  const caps = declared?.capabilities ?? ov?.capabilities ?? cat?.capabilities ?? []
+  const tier = declared?.tier ?? ov?.tier ?? cat?.tier ?? 'standard'
+  const sourceUrl = declared?.sourceUrl ?? ov?.sourceUrl ?? cat?.source_url ?? null
+  const checkedAt = declared?.checkedAt ?? ov?.checkedAt ?? cat?.checked_at ?? null
+  const aliases = declared?.aliases ?? cat?.aliases
+  const vendorIn = declared?.vendorListInputPerMTok ?? cat?.vendorListInputPerMTok
+  const vendorOut = declared?.vendorListOutputPerMTok ?? cat?.vendorListOutputPerMTok
+
+  return {
+    route: ownedBy ?? cat?.route ?? 'shipyard',
+    input_per_mtok: inp !== undefined && Number.isFinite(inp) ? inp : null,
+    output_per_mtok: out !== undefined && Number.isFinite(out) ? out : null,
+    cache_read_per_mtok:
+      cacheRead !== undefined && cacheRead !== null && Number.isFinite(cacheRead) ? cacheRead : null,
+    context_window: ctx !== undefined && Number.isFinite(ctx) ? ctx : null,
+    tier,
+    tools: cat ? cat.tools : caps.includes('tools'),
+    reasoning: cat ? cat.reasoning : caps.includes('reasoning'),
+    source_url: sourceUrl,
+    checked_at: checkedAt,
+    ...(aliases && aliases.length > 0 ? { aliases: [...aliases] } : {}),
+    ...(vendorIn !== undefined ? { vendor_list_input_per_mtok: vendorIn } : {}),
+    ...(vendorOut !== undefined ? { vendor_list_output_per_mtok: vendorOut } : {}),
+  }
+}
+
 /**
- * Models to advertise: explicit list, else the union of candidates' declared
- * models. Decision models (when `/v1/decisions` is on) are always appended —
- * callers can ask for them by name even when the deployment pins an explicit
- * chat catalog.
+ * Models to advertise: ALWAYS exposes the routable set — `auto` (when routing
+ * candidates exist and either `config.models` includes it or `config.models` is
+ * omitted), every candidate's declared models, any extra explicit `config.models`,
+ * and decision models (when `/v1/decisions` is on). Public and authenticated
+ * callers receive the exact same list, enriched with `x_shipyard` metadata from
+ * the single sourced catalog.
  */
 export function resolveModelList(config: GatewayConfig): GatewayModel[] {
   const out: GatewayModel[] = []
   const seen = new Set<string>()
-  if (config.models && config.models.length > 0) {
-    for (const m of config.models) {
-      if (seen.has(m.id)) continue
-      seen.add(m.id)
-      out.push(m)
-    }
-  } else {
-    for (const candidate of config.candidates) {
-      for (const model of candidate.models ?? []) {
-        if (seen.has(model.model)) continue
-        seen.add(model.model)
-        out.push({ id: model.model, ownedBy: candidate.id })
+  const declaredByKey = new Map<string, { ownedBy: string; meta: ModelMetadata }>()
+  for (const candidate of config.candidates) {
+    for (const model of candidate.models ?? []) {
+      if (!declaredByKey.has(model.model)) {
+        declaredByKey.set(model.model, { ownedBy: candidate.id, meta: model })
       }
     }
   }
+
+  const pushChatModel = (id: string, ownedBy?: string, explicitX?: GatewayModelMetadata) => {
+    if (seen.has(id)) return
+    seen.add(id)
+    const decl = declaredByKey.get(id)
+    const owner = ownedBy ?? decl?.ownedBy ?? 'shipyard'
+    out.push({
+      id,
+      ownedBy: owner,
+      x_shipyard:
+        explicitX ?? buildModelXShipyard(id, owner, decl?.meta, config.pricingOverrides),
+    })
+  }
+
+  if (config.models && config.models.length > 0) {
+    for (const m of config.models) {
+      pushChatModel(m.id, m.ownedBy, m.x_shipyard)
+    }
+    // Ensure every routable candidate model is listed too (no hidden routable ids).
+    for (const [id, decl] of declaredByKey) {
+      pushChatModel(id, decl.ownedBy)
+    }
+  } else {
+    if (config.candidates.length > 0) {
+      pushChatModel('auto', 'shipyard')
+    }
+    for (const [id, decl] of declaredByKey) {
+      pushChatModel(id, decl.ownedBy)
+    }
+  }
+
   if (config.decisions) {
-    const models =
+    const models: GatewayModel[] =
       config.decisions.models ??
       (config.decisions.provider.models ?? ['jev-latest']).map((id) => ({
         id,
@@ -334,8 +455,24 @@ export function resolveModelList(config: GatewayConfig): GatewayModel[] {
     for (const m of models) {
       if (seen.has(m.id)) continue
       seen.add(m.id)
-      out.push(m)
+      const owner = m.ownedBy ?? config.decisions.provider.id
+      out.push({
+        id: m.id,
+        ownedBy: owner,
+        x_shipyard: m.x_shipyard ?? {
+          route: owner,
+          input_per_mtok: m.id.startsWith('stub') ? 0 : 0.042,
+          output_per_mtok: 0,
+          cache_read_per_mtok: null,
+          context_window: 32_000,
+          tier: 'decision',
+          tools: false,
+          reasoning: false,
+          source_url: TYPESAFE_DOC_SOURCE_URL,
+          checked_at: CURATED_CATALOG_CHECKED_AT,
+        },
+      })
     }
   }
   return out
-  }
+}

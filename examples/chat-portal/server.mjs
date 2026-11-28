@@ -47,6 +47,7 @@ import {
   buildCampaign,
   MemoryCampaignStore,
   SupabaseCampaignStore,
+  DIRECT_ANTHROPIC_MODELS,
 } from 'shipyard-inference'
 // x402 `upto` billing (metered per message, wallet-only users) rides on the
 // pay-kit SDK. Optional at runtime: `npm i ../pay-kit/typescript/packages/pay-kit`
@@ -69,7 +70,7 @@ import { payWithPaybox } from './paybox-payer.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PORT = Number(process.env.PORT ?? 8788)
-const MARGIN = Number(process.env.PORTAL_MARGIN_PCT ?? 15) / 100
+const MARGIN = Number(process.env.PORTAL_MARGIN_PCT ?? 0) / 100
 const DEMO_BALANCE = Number(process.env.PORTAL_DEMO_BALANCE_USD ?? 5)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -130,10 +131,7 @@ async function buildProductionInference() {
     const baseURL = x402Url
     const network = process.env.SHIPYARD_SETTLE_NETWORK === 'devnet' ? 'devnet' : 'mainnet'
     const family = process.env.SHIPYARD_X402_FAMILY === 'openai' ? 'openai' : 'anthropic'
-    const models = [
-      { model: 'claude-haiku-4-5', inputCostPerMTok: 1, outputCostPerMTok: 5, contextWindow: 200000, tier: 'economy', capabilities: ['tools'] },
-      { model: 'claude-sonnet-4-5', inputCostPerMTok: 3, outputCostPerMTok: 15, contextWindow: 200000, tier: 'standard', capabilities: ['tools'] },
-    ]
+    const models = DIRECT_ANTHROPIC_MODELS
     const signer = await payboxSigner({ credentialId: process.env.PAYBOX_CREDENTIAL_ID, network })
     const wi = await createWalletInference({ signer, baseURL, network, family, models })
     return {
@@ -282,9 +280,10 @@ function uptoChargeFor(usage, actualCostUsd) {
 // portal can offer a Demo ⇄ Production toggle (default Demo — no real spend until
 // you flip).
 function buildDemoInference() {
+  // Stub demo models (synthetic, unbilled local preview — not real cloud models).
   const models = [
-    { model: 'shipyard-economy', inputCostPerMTok: 0.8, outputCostPerMTok: 4, contextWindow: 128000, tier: 'economy', capabilities: ['tools'] },
-    { model: 'shipyard-standard', inputCostPerMTok: 3, outputCostPerMTok: 15, contextWindow: 200000, tier: 'standard', capabilities: ['tools'] },
+    { model: 'shipyard-economy', inputCostPerMTok: 0, outputCostPerMTok: 0, contextWindow: 128000, tier: 'economy', capabilities: ['tools'] },
+    { model: 'shipyard-standard', inputCostPerMTok: 0, outputCostPerMTok: 0, contextWindow: 200000, tier: 'standard', capabilities: ['tools'] },
   ]
   const provider = mockProvider()
   return {

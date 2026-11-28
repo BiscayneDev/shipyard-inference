@@ -136,7 +136,7 @@ The active mode shows as a badge in the top bar (amber **demo** vs. green
 | `SHIPYARD_SETTLE_NETWORK` | `devnet` | Solana cluster for x402 payment. |
 | `PORT` | `8788` | HTTP port. |
 | `PORTAL_BASELINE_MODEL` | mode's standard model | Model the savings baseline is priced against. |
-| `PORTAL_MARGIN_PCT` | `15` | Margin added to actual cost when charging (still capped at baseline). |
+| `PORTAL_MARGIN_PCT` | `0` | Optional operator margin percentage added to actual cost when charging (still capped at baseline). |
 | `PORTAL_DEMO_BALANCE_USD` | `5` | Starting wallet balance shown in the UI. |
 
 ## Meter-then-settle

@@ -12,7 +12,7 @@
         "summary": "List routable models (public, read-only)",
         "description": "No API key required. Used by SDKs and IDEs for capability preflight.",
         "responses": {
-          "200": { "description": "OpenAI-style model list", "content": { "application/json": { "example": { "object": "list", "data": [{ "id": "auto", "object": "model", "created": 0, "owned_by": "shipyard" }] } } } }
+          "200": { "description": "OpenAI-style model list with x_shipyard pricing/capability metadata", "content": { "application/json": { "example": { "object": "list", "data": [{ "id": "auto", "object": "model", "created": 0, "owned_by": "shipyard", "x_shipyard": { "route": "auto", "input_per_mtok": null, "output_per_mtok": null, "cache_read_per_mtok": null, "context_window": null, "tier": "auto", "tools": true, "reasoning": true, "source_url": "https://shipyard-inference.vercel.app/pricing.md", "checked_at": "2026-11-28" } }] } } } }
         }
       }
     },

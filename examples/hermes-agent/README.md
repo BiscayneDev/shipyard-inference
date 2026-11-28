@@ -39,7 +39,7 @@ The shape is typically:
       "type": "openai",
       "base_url": "http://localhost:8787/v1",
       "api_key_env": "SHIPYARD_GATEWAY_KEY",
-      "models": ["claude-sonnet-4-5", "claude-haiku-4-5", "Hermes-4-405B"]
+      "models": ["claude-sonnet-4-5", "claude-haiku-4-5", "openai/gpt-4.1-mini"]
     }
   }
 }

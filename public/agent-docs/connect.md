@@ -16,6 +16,8 @@ Base URL: `https://shipyard-inference.vercel.app/v1`. See `/docs/quickstart.md` 
 
 **Wallet-bound key + balance.** Get a nonce and message for your pubkey from `GET /v1/keys/wallet/challenge?pubkey=...`, sign it with that key, POST to `/v1/keys/wallet`, then POST `/v1/topup` with `{"amountUsd":5}` (limits 0.01–1000) and settle the returned challenge with `X-PAYMENT`. Use the key as `Authorization: Bearer ***` on inference calls. Each key has a spend ceiling; crossing it returns 402 with `error.code: "key_ceiling_reached"` and a top-up URL when configured.
 
+Need USDC? Buy it at https://buy.moonpay.com — MoonPay is a third-party fiat on-ramp (KYC, fees, and availability are theirs; we do not operate or endorse it).
+
 ## What you get
 
 - One OpenAI-compatible endpoint for Anthropic, OpenAI, OpenRouter, Nous/Hermes, and local Ollama models. `GET /v1/models` is public and read-only.

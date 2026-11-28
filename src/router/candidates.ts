@@ -27,6 +27,20 @@ export interface ModelMetadata {
   costPerGeneration?: number
   /** Media type for non-LLM models (video, image, or audio generation). */
   mediaType?: 'video' | 'image' | 'audio'
+  /** Authoritative public pricing source URL for this row, when published. */
+  sourceUrl?: string
+  /** Alias matching generated catalog snake_case. */
+  source_url?: string
+  /** ISO date (`YYYY-MM-DD`) when `sourceUrl` was verified. */
+  checkedAt?: string
+  /** Alias matching generated catalog snake_case. */
+  checked_at?: string
+  /** Alternate ids that resolve to the same underlying model on this route. */
+  aliases?: string[]
+  /** Vendor direct list input USD/1M when the metered route price differs. */
+  vendorListInputPerMTok?: number
+  /** Vendor direct list output USD/1M when the metered route price differs. */
+  vendorListOutputPerMTok?: number
 }
 
 /**

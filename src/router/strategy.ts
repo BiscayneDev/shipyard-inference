@@ -44,9 +44,44 @@ export interface RoutingStrategy {
 /** Output tokens assumed when a request sets no `maxTokens`. Shared by selection and route preview. */
 export const DEFAULT_OUTPUT_CAP_TOKENS = 4096
 
-export function estimateCostUsd(meta: ModelMetadata, params: LLMChatParams): number {
+export function estimateCostUsd(
+  meta: ModelMetadata,
+  params: LLMChatParams,
+  candidateId?: string,
+): number {
   const inputTok = estimateInputTokens(params)
   const outputTok = params.maxTokens ?? DEFAULT_OUTPUT_CAP_TOKENS
+  const session = params.routingHints?.session
+
+  if (session?.activeSession) {
+    const cacheReadRate = meta.cacheReadCostPerMTok ?? meta.inputCostPerMTok * 0.1
+    // Case 1: This exact (provider, model) already holds warm prefix tokens in the session.
+    if (
+      session.previousProvider === candidateId &&
+      session.previousModel === meta.model &&
+      (session.cachedTokens ?? 0) > 0
+    ) {
+      const warmHit = Math.min(inputTok, session.cachedTokens!)
+      const coldDelta = Math.max(0, inputTok - warmHit)
+      return (
+        (warmHit / 1_000_000) * cacheReadRate +
+        (coldDelta / 1_000_000) * meta.inputCostPerMTok +
+        (outputTok / 1_000_000) * meta.outputCostPerMTok
+      )
+    }
+    // Case 2: Cold model selection inside an opt-in session (Turn 1 or tier-up):
+    // amortize 1 cold turn + 4 warm follow-up turns over the prompt prefix and
+    // use a realistic agent-turn output budget (512 tok when `max_tokens` is
+    // unset instead of the 4,096 ceiling) so models with strong prompt-cache
+    // discounts (0.1x vs 0.5x) win when prompt context dominates.
+    const sessionOutputTok = params.maxTokens ?? 512
+    const sessionBlendedInputRate = 0.2 * meta.inputCostPerMTok + 0.8 * cacheReadRate
+    return (
+      (inputTok / 1_000_000) * sessionBlendedInputRate +
+      (sessionOutputTok / 1_000_000) * meta.outputCostPerMTok
+    )
+  }
+
   return (
     (inputTok / 1_000_000) * meta.inputCostPerMTok +
     (outputTok / 1_000_000) * meta.outputCostPerMTok
@@ -62,7 +97,12 @@ function capableDecisions(ctx: RoutingContext): RoutingDecision[] {
     for (const explicit of candidate.models ?? []) {
       const { meta } = resolveModelMetadata(explicit.model, explicit, pricingOverrides)
       if (!isCapable(meta, params.routingHints, params)) continue
-      out.push({ candidate, model: meta.model, meta, estimatedCostUsd: estimateCostUsd(meta, params) })
+      out.push({
+        candidate,
+        model: meta.model,
+        meta,
+        estimatedCostUsd: estimateCostUsd(meta, params, candidate.id),
+      })
     }
   }
 

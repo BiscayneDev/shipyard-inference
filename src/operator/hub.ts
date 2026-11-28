@@ -33,7 +33,7 @@ export interface TelemetryHubOptions {
   retentionMs?: number
   /** Hard cap on ring size (newest-wins) as a memory backstop. Default 500k. */
   maxEvents?: number
-  /** Pricing margin used to model revenue (Dock's M2 rule). Default 15(%). */
+  /** Optional operator margin percentage used to model revenue. Default 0(%). */
   marginPct?: number
   /** `Date.now`, injectable for tests. */
   now?: () => number
@@ -191,7 +191,7 @@ export class TelemetryHub {
     this.store = opts.store ?? new NullTelemetryStore()
     this.retentionMs = opts.retentionMs ?? 48 * HOUR
     this.maxEvents = opts.maxEvents ?? 500_000
-    this.marginPct = opts.marginPct ?? 15
+    this.marginPct = opts.marginPct ?? 0
     this.now = opts.now ?? Date.now
   }
 

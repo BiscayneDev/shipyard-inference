@@ -46,6 +46,9 @@ import {
   createChainedDecisionProvider,
   MemoryDecisionFeedback,
   SupabaseDecisionFeedback,
+  DIRECT_ANTHROPIC_MODELS,
+  DIRECT_OPENAI_MODELS,
+  findCatalogRow,
   type CampaignStore,
 } from './dist/index.js'
 import {
@@ -105,7 +108,7 @@ import { siteAuth } from './src/site-auth/routes.js'
 // Config from the environment (set in the Vercel project).
 // ---------------------------------------------------------------------------
 const SOURCE = process.env.SHIPYARD_GATEWAY_SOURCE ?? 'gateway-prod'
-const MARGIN_PCT = Number(process.env.SHIPYARD_MARGIN_PCT ?? 15)
+const MARGIN_PCT = Number(process.env.SHIPYARD_MARGIN_PCT ?? 0)
 const API_KEYS = (process.env.SHIPYARD_API_KEYS ?? '')
   .split(',')
   .map((s) => s.trim())
@@ -126,16 +129,8 @@ if (OPERATOR_TOKENS.length > 0) setRequestLookupOperatorTokens(OPERATOR_TOKENS)
 // Closed: no new keys without the operator token; existing keys keep working.
 const SELF_SERVE_KEYS = selfServeKeysOpen(process.env)
 
-const claudeModels = [
-  { model: 'claude-haiku-4-5', inputCostPerMTok: 1, outputCostPerMTok: 5, contextWindow: 200_000, tier: 'economy' as const, capabilities: ['tools' as const] },
-  { model: 'claude-sonnet-4-5', inputCostPerMTok: 3, outputCostPerMTok: 15, contextWindow: 200_000, tier: 'standard' as const, capabilities: ['tools' as const] },
-]
-const gptModels = [
-  // GPT-4.1 family — validated against the live OpenAI key (models endpoint).
-  { model: 'gpt-4.1-nano', inputCostPerMTok: 0.1, outputCostPerMTok: 0.4, contextWindow: 1_047_576, tier: 'economy' as const, capabilities: ['tools' as const] },
-  { model: 'gpt-4.1-mini', inputCostPerMTok: 0.4, outputCostPerMTok: 1.6, contextWindow: 1_047_576, tier: 'standard' as const, capabilities: ['tools' as const] },
-  { model: 'gpt-4.1', inputCostPerMTok: 2, outputCostPerMTok: 8, contextWindow: 1_047_576, tier: 'frontier' as const, capabilities: ['tools' as const] },
-]
+const claudeModels = DIRECT_ANTHROPIC_MODELS
+const gptModels = DIRECT_OPENAI_MODELS
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 const estTokens = (s: string): number => Math.max(1, Math.ceil((s || '').length / 4))
@@ -210,10 +205,12 @@ function buildCandidates(): { candidates: GatewayConfig['candidates']; baselineM
     return { candidates, baselineModel: baseline }
   }
 
-  // Fallback → always-on demo model (open, free, safe).
+  // Fallback → always-on demo model (open, free, safe; priced by reference to
+  // the catalog's economy/standard rungs so the worked fee example exercises
+  // real catalog prices even when no upstream API keys are set).
   const demoModels = [
-    { model: 'shipyard-economy', inputCostPerMTok: 0.8, outputCostPerMTok: 4, contextWindow: 128_000, tier: 'economy' as const, capabilities: ['tools' as const] },
-    { model: 'shipyard-standard', inputCostPerMTok: 3, outputCostPerMTok: 15, contextWindow: 200_000, tier: 'standard' as const, capabilities: ['tools' as const] },
+    { ...claudeModels[0], model: 'shipyard-economy' },
+    { ...claudeModels[1], model: 'shipyard-standard' },
   ]
   return {
     candidates: [{ id: 'demo', provider: demoProvider(), models: demoModels }],
@@ -725,7 +722,7 @@ ${SELF_SERVE_CSS}
 ${navHtml('connect')}
 <span class="pill"><span class="blip"></span> claude code · cursor · codex · any agent</span>
 <h1>Connect Shipyard to your IDE</h1>
-<p class="sub">Same model quality, <strong>cheaper inference</strong> — route through Shipyard and pay per call in USDC from <strong>a wallet you already have</strong>. No subscription, no signup, no balance to load — open a payment channel once and your agent draws down per request.</p>
+<p class="sub">Cost-aware routing across providers — route through Shipyard and pay per call in USDC from <strong>a wallet you already have</strong>. No subscription, no signup, no balance to load — open a payment channel once and your agent draws down per request.</p>
 
 <!-- Door 1 (leads): one clean wallet-connect button — the whole login. -->
 <div class="card hero">
@@ -741,6 +738,7 @@ ${navHtml('connect')}
     <span class="note" id="wstate" style="margin:0"></span>
   </div>
   <div class="e" id="werr"></div>
+  <div class="note">Need USDC? Buy it at <a href="https://buy.moonpay.com" target="_blank" rel="noopener">https://buy.moonpay.com</a> (third-party fiat on-ramp — KYC, fees, and regional availability are MoonPay's; Shipyard does not operate or endorse it).</div>
 </div>
 
 <div class="divider ss">— or, the one-command / no-wallet path —</div>
@@ -776,6 +774,7 @@ ${navHtml('connect')}
       <span class="note" id="fundstate" style="margin:0"></span>
     </div>
     <div class="e" id="funderr"></div>
+    <p class="note">Need USDC? Buy it at <a href="https://buy.moonpay.com" target="_blank" rel="noopener">https://buy.moonpay.com</a> (third-party fiat on-ramp — KYC, fees, and regional availability are MoonPay's; Shipyard does not operate or endorse it).</p>
     <!-- Active channel status + close (settle on-chain once). -->
     <div id="chanrow" class="hidden" style="margin-top:14px;border-top:1px solid var(--line2);padding-top:12px">
       <div class="muted" style="font-size:13px;line-height:1.6">
@@ -1438,20 +1437,42 @@ refresh();
 // ---------------------------------------------------------------------------
 const TIER_RANK: Record<string, number> = { economy: 0, standard: 1, frontier: 2 }
 
+interface PricingTableRow {
+  model: string
+  route: string
+  tier: string
+  in: number
+  out: number
+  cacheRead: number | null
+  vendorIn?: number
+  vendorOut?: number
+  ctx: number
+  sourceUrl: string | null
+  checkedAt: string | null
+}
+
 /** Build the routed-model rows from the live candidates, cheapest first per tier. */
-function pricingData(): Array<{ model: string; tier: string; in: number; out: number; ctx: number }> {
+function pricingData(): PricingTableRow[] {
   const seen = new Set<string>()
-  const all: Array<{ model: string; tier: string; in: number; out: number; ctx: number }> = []
+  const all: PricingTableRow[] = []
   for (const cand of candidates) {
     for (const m of cand.models ?? []) {
-      if (seen.has(m.model)) continue
-      seen.add(m.model)
+      const key = `${cand.id}::${m.model}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      const cat = findCatalogRow(m.model, cand.id as 'anthropic' | 'openai' | 'hopscotch' | 'nous' | 'openrouter' | 'ollama')
       all.push({
         model: m.model,
+        route: cand.id,
         tier: m.tier ?? 'standard',
         in: Number(m.inputCostPerMTok) || 0,
         out: Number(m.outputCostPerMTok) || 0,
+        cacheRead: m.cacheReadCostPerMTok ?? cat?.cacheReadCostPerMTok ?? null,
+        vendorIn: m.vendorListInputPerMTok ?? cat?.vendorListInputPerMTok,
+        vendorOut: m.vendorListOutputPerMTok ?? cat?.vendorListOutputPerMTok,
         ctx: m.contextWindow ?? 0,
+        sourceUrl: m.sourceUrl ?? cat?.source_url ?? null,
+        checkedAt: m.checkedAt ?? cat?.checked_at ?? null,
       })
     }
   }
@@ -1463,16 +1484,36 @@ function pricingData(): Array<{ model: string; tier: string; in: number; out: nu
   return all
 }
 
+function shortSourceLabel(url: string | null): string {
+  if (!url) return '—'
+  try {
+    return new URL(url).hostname.replace(/^www\./, '')
+  } catch {
+    return 'source'
+  }
+}
+
 /** The rates table rows (rendered): data sourced from pricingData(). */
 function pricingRows(): string {
   const all = pricingData()
   return all
-    .map(
-      (r) =>
+    .map((r) => {
+      const vendorCell =
+        r.vendorIn !== undefined && r.vendorOut !== undefined
+          ? `$${r.vendorIn.toFixed(2)} / $${r.vendorOut.toFixed(2)}`
+          : 'same'
+      const srcCell = r.sourceUrl
+        ? `<a href="${r.sourceUrl}" target="_blank" rel="noopener">${shortSourceLabel(r.sourceUrl)}</a>${r.checkedAt ? ` <span class="muted">(${r.checkedAt})</span>` : ''}`
+        : '—'
+      return (
         `<tr><td class="mono">${r.model}</td><td><span class="tier">${r.tier}</span></td>` +
         `<td class="mono">$${r.in.toFixed(2)}</td><td class="mono">$${r.out.toFixed(2)}</td>` +
-        `<td class="mono muted">${r.ctx >= 1_000_000 ? r.ctx / 1_000_000 + 'M' : r.ctx >= 1000 ? Math.round(r.ctx / 1000) + 'k' : r.ctx}</td></tr>`,
-    )
+        `<td class="mono muted">${r.route}</td>` +
+        `<td class="mono muted">${vendorCell}</td>` +
+        `<td class="mono muted">${r.ctx >= 1_000_000 ? r.ctx / 1_000_000 + 'M' : r.ctx >= 1000 ? Math.round(r.ctx / 1000) + 'k' : r.ctx}</td>` +
+        `<td>${srcCell}</td></tr>`
+      )
+    })
     .join('\n')
 }
 
@@ -1540,18 +1581,18 @@ ${TERMINAL_FONTS}
 ${navHtml('pricing')}
 <span class="pill"><span class="blip"></span> pay per call · usdc on solana · no subscription</span>
 <h1 class="big">Pay per call. <em>Nothing else.</em></h1>
-<p class="sub">Pay per call in USDC over x402. No subscription or seats. Routing picks the cheapest capable model; pinned models stay pinned. See the <a href="/compare.md">sourced comparison</a> for the math.</p>
+<p class="sub">Pay per call in USDC over x402. No subscription or seats. No markup: each call draws down the metered provider rate. Routing picks the cheapest capable model; pinned models stay pinned. See the <a href="/compare.md">sourced comparison</a> for the math.</p>
 <div class="feat">
   <div class="card"><div class="fv">$0.00</div><div class="fk">subscription fee</div></div>
   <div class="card"><a href="/compare.md"><div class="fv">up to ~67%</div><div class="fk">vs direct sonnet-4-5 list →</div></a></div>
   <div class="card"><div class="fv">USDC</div><div class="fk">per call over x402</div></div>
 </div>
 <div class="card">
-  <strong>Routed model rates</strong> <span class="muted">— per 1M tokens, live from the gateway's candidate configs. These are the exact numbers routing decisions are made on.</span>
+  <strong>Routed model rates</strong> <span class="muted">— per 1M tokens, live from the single sourced catalog. When a proxy route (such as Nous Portal) runs ~20% under vendor list, that saving is yours.</span>
   <table>
-    <thead><tr><th>Model</th><th>Tier</th><th>Input /1M</th><th>Output /1M</th><th>Context</th></tr></thead>
+    <thead><tr><th>Model</th><th>Tier</th><th>Input /1M</th><th>Output /1M</th><th>Route</th><th>Vendor list</th><th>Context</th><th>Source</th></tr></thead>
     <tbody>
-${rows}${hasLocal ? '\n      <tr><td class="mono">local / ollama</td><td><span class="tier">free</span></td><td class="mono">$0.00</td><td class="mono">$0.00</td><td class="mono muted">your hardware</td></tr>' : ''}
+${rows}${hasLocal ? '\n      <tr><td class="mono">local / ollama</td><td><span class="tier">free</span></td><td class="mono">$0.00</td><td class="mono">$0.00</td><td class="mono muted">ollama</td><td class="mono muted">$0.00</td><td class="mono muted">your hardware</td><td>local ladder</td></tr>' : ''}
     </tbody>
   </table>
   <p class="note">One sourced comparison: at 1M in + 1M out, <code>claude-haiku-4-5</code> at $1/$5 is <code>$6.00</code> vs direct <code>claude-sonnet-4-5</code> list at $3/$15 = <code>$18.00</code> — up to ~67% on that comparison. Model choice is part of the saving; a same-tier pinned baseline can be lower. <a href="/compare.md">Full comparison →</a></p>

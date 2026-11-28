@@ -43,4 +43,4 @@ Gateway: `/v1` (OpenAI-compatible). `GET /v1/models` is public — no key needed
 ## Pause state — read before retrying
 - `/portal/` returns **503** (chat portal paused for a security update). Do not poll it; nothing changes by retrying.
 - Self-serve key creation is **closed**: `/connect` and `POST /api/keys` refuse new keys. Existing keys keep working. Ask the operator for an owner-issued key (`POST /api/owner/keys`; see `/owner/keys`), or use wallet-signed key issuance at `POST /v1/keys/wallet` when that deployment has it enabled (501 otherwise).
-- Funding is USDC on Solana via the x402 challenge described in `/agents.md`. No browser is required.
+- Funding is USDC on Solana via the x402 challenge described in `/agents.md`. No browser is required. Need USDC? Buy it at https://buy.moonpay.com (third party — KYC, fees, and availability are theirs; we do not operate or endorse it).

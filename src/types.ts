@@ -95,6 +95,20 @@ export interface RoutingHints {
    * cheapest-capable ordering. `pin` still wins when both are present.
    */
   prefer?: { provider?: string; model?: string }
+  /**
+   * Opt-in session affinity (`x-shipyard-session` header or `shipyard.session`
+   * body field): carries hysteresis state (previous provider/model/tier and
+   * warm cached prefix tokens) so the router never tiers down mid-session and
+   * weighs `cacheReadCostPerMTok` when ranking session candidates.
+   */
+  session?: {
+    id: string
+    activeSession?: boolean
+    previousProvider?: string
+    previousModel?: string
+    previousTier?: 'economy' | 'standard' | 'frontier'
+    cachedTokens?: number
+  }
 }
 
 export interface LLMChatParams {

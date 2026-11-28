@@ -7,6 +7,39 @@ export class NoCapableModelError extends Error {
 }
 
 /**
+ * Detect upstream safety / content-filter / policy refusals (HTTP 400/403 with
+ * content_policy_violation / safety / moderation / content filter markers) so
+ * the gateway surfaces a structured `content_policy_blocked` code without
+ * ever failing over or retrying across providers.
+ */
+export function isContentPolicyBlocked(err: unknown): boolean {
+  if (err == null || typeof err !== 'object') return false
+  const code = String((err as { code?: unknown }).code ?? '').toLowerCase()
+  if (
+    code === 'content_policy_violation' ||
+    code === 'content_filter' ||
+    code === 'content_policy_blocked' ||
+    code === 'moderation_blocked'
+  ) {
+    return true
+  }
+  const status = (err as { status?: unknown }).status
+  if (typeof status === 'number' && (status < 400 || status >= 500 || status === 429)) {
+    return false
+  }
+  const message = String((err as { message?: unknown }).message ?? '').toLowerCase()
+  return (
+    message.includes('content_policy') ||
+    message.includes('content policy') ||
+    message.includes('content filter') ||
+    message.includes('content management policy') ||
+    message.includes('safety system') ||
+    message.includes('usage policy') ||
+    message.includes('violates our')
+  )
+}
+
+/**
  * Classify an error thrown by a provider's `chat()` as retryable, i.e. worth
  * failing over to the next candidate. Covers rate limits (429), upstream
  * outages (5xx), and model-deprecation signals. Non-retryable errors (auth,

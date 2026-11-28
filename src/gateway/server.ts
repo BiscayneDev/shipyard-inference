@@ -82,6 +82,17 @@ import {
   anchorToHints,
   type ConversationAnchorStore,
 } from './anchor.js'
+import {
+  MemorySessionPinStore,
+  resolveSessionId,
+  sessionScopeKey,
+  sessionStateToHints,
+  type ModelChangeReason,
+  type SessionPinStore,
+  type SessionState,
+} from './session-pin.js'
+import { TIER_RANK, type ModelTier } from '../router/candidates.js'
+import { estimateInputTokens as estimateChatInputTokens } from '../router/estimate.js'
 
 /** The request's x402 payment credential: `PAYMENT-SIGNATURE` (x402 v2) or
  *  `X-PAYMENT` (v1, the `exact` scheme's createPayingFetch). */
@@ -300,7 +311,7 @@ async function anchorPreference(
 /** Record a successful route into the anchor (model continuity + top-up resume). */
 async function recordAnchor(
   store: ConversationAnchorStore | undefined,
-  account: { userId?: string } | undefined,
+  account: Account | undefined,
   ctx: RequestContext,
 ): Promise<void> {
   if (!store || !account?.userId || !ctx.provider) return
@@ -310,6 +321,89 @@ async function recordAnchor(
     tier: ctx.routing?.tier as 'economy' | 'standard' | 'frontier' | undefined,
   })
   if (anchor) await store.set(account.userId, anchor).catch(() => {})
+}
+
+function classifyModelChangeReason(
+  prev: SessionState | undefined,
+  ctx: RequestContext,
+  keyScope?: { providers?: string[]; models?: string[] },
+): ModelChangeReason | undefined {
+  if (!prev || !ctx.provider || !ctx.model) return undefined
+  if (prev.provider === ctx.provider && prev.model === ctx.model) return undefined
+  if (ctx.failover) return 'failover'
+  if (
+    keyScope &&
+    ((keyScope.providers && !keyScope.providers.includes(prev.provider)) ||
+      (keyScope.models && !keyScope.models.includes(prev.model)))
+  ) {
+    return 'scope_restricted'
+  }
+  const currentTier = ctx.routing?.tier as ModelTier | undefined
+  if (currentTier && TIER_RANK[currentTier] > TIER_RANK[prev.tier]) {
+    return 'tier_escalation'
+  }
+  return 'capability_required'
+}
+
+async function applySessionHints(
+  store: SessionPinStore | undefined,
+  owner: string,
+  sessionId: string | undefined,
+  params: LLMChatParams,
+): Promise<SessionState | undefined> {
+  if (!store || !sessionId || params.routingHints?.pin) return undefined
+  const prev = await store.get(sessionScopeKey(owner, sessionId)).catch(() => undefined)
+  const hints = sessionStateToHints(prev, sessionId)
+  params.routingHints = {
+    ...params.routingHints,
+    ...(hints.prefer ? { prefer: hints.prefer } : {}),
+    session: hints.session,
+  }
+  return prev
+}
+
+async function recordSessionState(
+  store: SessionPinStore | undefined,
+  owner: string,
+  sessionId: string | undefined,
+  prev: SessionState | undefined,
+  params: LLMChatParams,
+  ctx: RequestContext,
+  usage?: { inputTokens: number; outputTokens: number; cacheReadTokens?: number; cacheWriteTokens?: number },
+): Promise<{
+  id: string
+  pinned: boolean
+  changedReason?: ModelChangeReason
+  previousModel?: string
+  previousProvider?: string
+} | undefined> {
+  if (!store || !sessionId || !ctx.provider || !ctx.model) return undefined
+  const changedReason = classifyModelChangeReason(prev, ctx, params.routingHints?.keyScope)
+  const resolvedTier: ModelTier =
+    (ctx.routing?.tier as ModelTier | undefined) ?? prev?.tier ?? 'economy'
+  const effectiveTier: ModelTier =
+    prev && TIER_RANK[prev.tier] > TIER_RANK[resolvedTier] ? prev.tier : resolvedTier
+  const estPrompt = estimateChatInputTokens(params)
+  const promptTotal = usage
+    ? usage.inputTokens + (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0)
+    : estPrompt
+  const outTok = usage?.outputTokens ?? 0
+  await store
+    .set(sessionScopeKey(owner, sessionId), {
+      sessionId,
+      provider: ctx.provider,
+      model: ctx.model,
+      tier: effectiveTier,
+      cachedTokens: promptTotal + outTok,
+      updatedAt: Date.now(),
+    })
+    .catch(() => {})
+  return {
+    id: sessionId,
+    pinned: prev !== undefined && !changedReason,
+    ...(changedReason ? { changedReason } : {}),
+    ...(changedReason && prev ? { previousModel: prev.model, previousProvider: prev.provider } : {}),
+  }
 }
 
 /**
@@ -838,6 +932,10 @@ export function createGatewayApp(config: GatewayConfig): Hono {
   })
 
   const exposeCost = config.exposeCostHeaders !== false
+  const sessionPinStore: SessionPinStore | undefined =
+    config.sessionPinStore === false
+      ? undefined
+      : (config.sessionPinStore ?? new MemorySessionPinStore())
   // Bounded in-memory lookup ring (B.1): metadata-only records for
   // `GET /v1/requests/:id`; ~5k entries / 24h by default, ZDR on content.
   const requestRing = new RequestRecordRing(config.requestLookup)
@@ -1030,6 +1128,7 @@ export function createGatewayApp(config: GatewayConfig): Hono {
         object: 'model',
         created: 0,
         owned_by: m.ownedBy ?? 'shipyard',
+        ...(m.x_shipyard ? { x_shipyard: m.x_shipyard } : {}),
       })),
     })
   })
@@ -1257,6 +1356,9 @@ export function createGatewayApp(config: GatewayConfig): Hono {
     }
 
     const params = await buildRoutingParams(config, body, (n) => c.req.header(n), auth.account)
+    const sessionOwner = recordOwner(auth, authHeader)
+    const sessionId = resolveSessionId(c.req.header('x-shipyard-session'), body.shipyard)
+    const prevSession = await applySessionHints(sessionPinStore, sessionOwner, sessionId, params)
     const id = requestId()
     const ctx: RequestContext = { id }
 
@@ -1343,6 +1445,15 @@ export function createGatewayApp(config: GatewayConfig): Hono {
             )
             uptoPayment = await settleUptoSafe(config, upto, charge)
           }
+          const sessionReceipt = await recordSessionState(
+            sessionPinStore,
+            sessionOwner,
+            sessionId,
+            prevSession,
+            params,
+            ctx,
+            ctx.usage,
+          )
           if (exposeCost && (ctx.model || ctx.costUsd !== undefined)) {
             // Cost telemetry rides on a VALID chunk shape (empty choices — the
             // same shape OpenAI uses for usage-only chunks). A bare
@@ -1385,6 +1496,7 @@ export function createGatewayApp(config: GatewayConfig): Hono {
                         routing: ctx.routing,
                       }
                     : {}),
+                  ...(sessionReceipt ? { session: sessionReceipt } : {}),
                   ...(uptoPayment
                     ? {
                         payment: {
@@ -1459,6 +1571,21 @@ export function createGatewayApp(config: GatewayConfig): Hono {
       }
       await recordSpend(ctx.costUsd)
       await recordAnchor(config.conversationAnchor, auth.account, ctx)
+      const sessionReceipt = await recordSessionState(
+        sessionPinStore,
+        sessionOwner,
+        sessionId,
+        prevSession,
+        params,
+        ctx,
+        res.usage,
+      )
+      if (exposeCost && sessionReceipt) {
+        c.header('x-shipyard-session', sessionReceipt.id)
+        if (sessionReceipt.changedReason) {
+          c.header('x-shipyard-model-change-reason', sessionReceipt.changedReason)
+        }
+      }
       // End-of-stream settle point (non-streaming): retain the request's
       // metadata on the lookup ring — ZDR, metadata only.
       recordRequest(requestRing, auth, authHeader, id, ctx, {
@@ -1471,7 +1598,12 @@ export function createGatewayApp(config: GatewayConfig): Hono {
         ttftMs: null,
         durationMs: Date.now() - nonStreamStartedAt,
       })
-      return c.json(llmResponseToOpenAICompletion(res, body.model, id))
+      const completionBody = llmResponseToOpenAICompletion(res, body.model, id)
+      return c.json(
+        sessionReceipt
+          ? { ...completionBody, x_shipyard: { session: sessionReceipt } }
+          : completionBody,
+      )
     } catch (err) {
       await connectionRelease(config.connectionBudget, connHold)
       const { status, body: errBody } = toOpenAIError(err)
@@ -1533,6 +1665,9 @@ export function createGatewayApp(config: GatewayConfig): Hono {
       return errorJson(c, 400, '`model` must be a string', 'invalid_request_error')
     }
     const params = await buildRoutingParams(config, body, (n) => c.req.header(n), auth.account)
+    const routeSessionOwner = recordOwner(auth, authHeader)
+    const routeSessionId = resolveSessionId(c.req.header('x-shipyard-session'), body.shipyard)
+    await applySessionHints(sessionPinStore, routeSessionOwner, routeSessionId, params)
     let preview: Awaited<ReturnType<Router['preview']>>
     try {
       preview = await router.preview(params)
@@ -1664,6 +1799,9 @@ export function createGatewayApp(config: GatewayConfig): Hono {
       if (anchor) params.routingHints = { ...params.routingHints, ...anchor }
     }
     if (auth.account?.userId) params.metadata = { ...(params.metadata ?? {}), userId: auth.account.userId }
+    const msgSessionOwner = recordOwner(auth, anthropicAuth(c))
+    const msgSessionId = resolveSessionId(c.req.header('x-shipyard-session'), undefined)
+    const msgPrevSession = await applySessionHints(sessionPinStore, msgSessionOwner, msgSessionId, params)
     const id = `msg_${randomBytes(12).toString('hex')}`
     const ctx: RequestContext = { id }
 
@@ -1724,6 +1862,15 @@ export function createGatewayApp(config: GatewayConfig): Hono {
             await settleUptoSafe(config, upto, charge)
           }
           await recordAnchor(config.conversationAnchor, auth.account, ctx)
+          await recordSessionState(
+            sessionPinStore,
+            msgSessionOwner,
+            msgSessionId,
+            msgPrevSession,
+            params,
+            ctx,
+            ctx.usage,
+          )
         } catch (err) {
           await connectionRelease(config.connectionBudget, connHold)
           await stream.writeSSE({ event: 'error', data: JSON.stringify(toAnthropicError(err).body) })
@@ -1765,6 +1912,21 @@ export function createGatewayApp(config: GatewayConfig): Hono {
       }
       if (ctx.billed !== false) recordProjectSpend(config.projectCaps, capProjectId, ctx.costUsd)
       await recordAnchor(config.conversationAnchor, auth.account, ctx)
+      const msgSessionReceipt = await recordSessionState(
+        sessionPinStore,
+        msgSessionOwner,
+        msgSessionId,
+        msgPrevSession,
+        params,
+        ctx,
+        res.usage,
+      )
+      if (exposeCost && msgSessionReceipt) {
+        c.header('x-shipyard-session', msgSessionReceipt.id)
+        if (msgSessionReceipt.changedReason) {
+          c.header('x-shipyard-model-change-reason', msgSessionReceipt.changedReason)
+        }
+      }
       return c.json(llmResponseToAnthropicMessage(res, body.model, id))
     } catch (err) {
       await connectionRelease(config.connectionBudget, connHold)

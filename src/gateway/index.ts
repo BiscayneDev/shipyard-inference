@@ -6,6 +6,7 @@ export { resolveModelList } from './config.js'
 export type {
   GatewayConfig,
   GatewayModel,
+  GatewayModelMetadata,
   X402PaymentInfo,
   DecisionsConfig,
   GuardrailsConfig,
@@ -78,6 +79,19 @@ export type {
   ConversationAnchor,
   ConversationAnchorStore,
 } from './anchor.js'
+export {
+  MemorySessionPinStore,
+  SESSION_TTL_MS,
+  MAX_SESSION_ENTRIES,
+  resolveSessionId,
+  sessionScopeKey,
+  sessionStateToHints,
+} from './session-pin.js'
+export type {
+  SessionPinStore,
+  SessionState,
+  ModelChangeReason,
+} from './session-pin.js'
 export { MemoryChannelStore, NoOpChannelStore } from './channels.js'
 export type { ChannelStore, OpenChannel } from './channels.js'
 
