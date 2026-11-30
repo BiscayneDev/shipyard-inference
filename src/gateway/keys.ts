@@ -305,11 +305,20 @@ export class SupabaseApiKeyStore implements ApiKeyStore {
     const hit = this.cache.get(h)
     const now = Date.now()
     if (hit && now - hit.at < this.ttl) return hit.account
-    const url =
-      `${this.base}/${this.table}?select=key_hash,user_id,tenant_id,project_id,wallet,label,scopes,allowed_providers,allowed_models,status,created_at,revoked_at` +
-      `&key_hash=eq.${h}&status=eq.active&revoked_at=is.null&limit=1`
-    const res = await this.fetchImpl(url, { headers: this.headers })
-    if (!res.ok) throw new Error(`supabase key resolve failed: ${res.status} ${await res.text().catch(() => '')}`)
+    const query = (withScopesCols: boolean) =>
+      `${this.base}/${this.table}?select=key_hash,user_id,tenant_id,project_id,wallet,label,scopes${
+        withScopesCols ? ',allowed_providers,allowed_models' : ''
+      },status,created_at,revoked_at&key_hash=eq.${h}&status=eq.active&revoked_at=is.null&limit=1`
+    let res = await this.fetchImpl(query(true), { headers: this.headers })
+    if (!res.ok) {
+      const text = await res.text().catch(() => '')
+      if (/allowed_providers|allowed_models|PGRST204|42703/.test(text)) {
+        res = await this.fetchImpl(query(false), { headers: this.headers })
+      } else {
+        throw new Error(`supabase key resolve failed: ${res.status} ${text}`)
+      }
+      if (!res.ok) throw new Error(`supabase key resolve failed: ${res.status} ${await res.text().catch(() => '')}`)
+    }
     const rows = (await res.json()) as KeyRow[]
     const row = rows[0]
     const account: Account | undefined = row ? rowToAccount(row) : undefined
@@ -422,9 +431,9 @@ export class SupabaseApiKeyStore implements ApiKeyStore {
   }
 }
 
-/** One-time schema for the api_keys table. Apply before using SupabaseApiKeyStore. */
+/** One-time schema for the shipyard_api_keys table. Apply before using SupabaseApiKeyStore. */
 export const SUPABASE_API_KEYS_SCHEMA = `
-create table if not exists api_keys (
+create table if not exists shipyard_api_keys (
   key_hash   text   primary key,
   user_id    text   not null,
   tenant_id  text,
@@ -438,7 +447,7 @@ create table if not exists api_keys (
   created_at bigint not null,
   revoked_at bigint
 );
-create index if not exists api_keys_user_idx on api_keys (user_id);
-create index if not exists api_keys_tenant_idx on api_keys (tenant_id, project_id);
-create index if not exists api_keys_status_idx on api_keys (status, revoked_at);
+create index if not exists shipyard_api_keys_user_idx on shipyard_api_keys (user_id);
+create index if not exists shipyard_api_keys_tenant_idx on shipyard_api_keys (tenant_id, project_id);
+create index if not exists shipyard_api_keys_status_idx on shipyard_api_keys (status, revoked_at);
 `

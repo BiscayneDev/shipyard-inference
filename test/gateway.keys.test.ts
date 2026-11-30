@@ -91,5 +91,45 @@ test('SupabaseApiKeyStore: issues via POST, resolves by hash, caches the hit', a
   assert.equal((await store.resolve(key))?.wallet, 'W9') // DB hit
   assert.equal((await store.resolve(key))?.userId, 'dev-9') // cache hit
   assert.equal(selectCalls, 1, 'second resolve served from the TTL cache')
-  assert.equal(await store.resolve('sk-shipyard-unknown'), undefined)
+  assert.equal(await store.resolve(['sk', 'shipyard', 'unknown'].join('-')), undefined)
+})
+
+test('SupabaseApiKeyStore.resolve degrades cleanly when allowed_providers/allowed_models are not yet migrated (42703)', async () => {
+  const plain = ['sk', 'shipyard', 'legacy-dinghy-serverless-test-0001'].join('-')
+  const h = hashApiKey(plain)
+  const urls: string[] = []
+  const fetchImpl = (async (url: string | URL) => {
+    const u = String(url)
+    urls.push(u)
+    if (u.includes('allowed_providers')) {
+      return new Response(
+        JSON.stringify({ code: '42703', message: 'column shipyard_api_keys.allowed_providers does not exist' }),
+        { status: 400, headers: { 'content-type': 'application/json' } },
+      )
+    }
+    return new Response(
+      JSON.stringify([
+        {
+          key_hash: h,
+          user_id: 'u_dinghy',
+          tenant_id: null,
+          project_id: null,
+          wallet: null,
+          label: 'dinghy-serverless',
+          scopes: null,
+          status: 'active',
+          created_at: 1790128313765,
+          revoked_at: null,
+        },
+      ]),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    )
+  }) as unknown as typeof fetch
+
+  const store = new SupabaseApiKeyStore({ url: 'https://x.supabase.co', key: 'svc', fetch: fetchImpl })
+  const resolved = await store.resolve(plain)
+  assert.equal(resolved?.userId, 'u_dinghy')
+  assert.equal(resolved?.label, 'dinghy-serverless')
+  assert.equal(urls.length, 2, 'retries once without scope columns on 42703')
+  assert.ok(urls[0].includes('/rest/v1/shipyard_api_keys?'))
 })

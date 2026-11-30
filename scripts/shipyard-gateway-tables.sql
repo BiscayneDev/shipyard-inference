@@ -10,6 +10,8 @@ create table if not exists shipyard_api_keys (
   wallet     text,
   label      text,
   scopes     jsonb,
+  allowed_providers jsonb,
+  allowed_models    jsonb,
   status     text   not null default 'active',
   created_at bigint not null,
   revoked_at bigint
