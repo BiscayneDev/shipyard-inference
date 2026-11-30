@@ -516,7 +516,7 @@ function keepAlive(p: Promise<unknown>): void {
 const TERMINAL_FONTS = `<link rel="icon" type="image/svg+xml" href="/favicon.svg"/><link rel="preconnect" href="https://fonts.googleapis.com"/><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/><link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;1,400;1,600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>`
 
 const TERMINAL_CSS = `
-:root{--bg:#050a18;--bg2:#0a1226;--panel:#0a1226;--panel2:#0f1a30;--line:#16223a;--line2:#22345a;--fg:#e8eef6;--muted:#8fa3bd;--dim:#7e93ae;--term:#6b9ce0;--term2:#8fb3e0;--amber:#d8c9a8;--green:#86d6a8;--serif:"Playfair Display",Georgia,serif;--mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;--sans:"Inter",ui-sans-serif,-apple-system,"Segoe UI",Roboto,sans-serif}
+:root{--bg:#050a18;--bg2:#0a1226;--panel:#0a1226;--panel2:#0f1a30;--line:#16223a;--line2:#22345a;--fg:#e8eef6;--muted:#8fa3bd;--dim:#8499b5;--term:#6b9ce0;--term2:#8fb3e0;--amber:#d8c9a8;--green:#86d6a8;--serif:"Playfair Display",Georgia,serif;--mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;--sans:"Inter",ui-sans-serif,-apple-system,"Segoe UI",Roboto,sans-serif}
 *{box-sizing:border-box}html{scroll-behavior:smooth}
 body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.65 var(--sans);-webkit-font-smoothing:antialiased;overflow-x:hidden}
 body::after{content:"";position:fixed;inset:-50%;z-index:40;pointer-events:none;opacity:.18;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.05'/%3E%3C/svg%3E");mix-blend-mode:overlay}
@@ -527,8 +527,8 @@ a{color:var(--term);text-decoration:none}a:hover{color:var(--fg)}
 .tnav{display:flex;align-items:center;justify-content:space-between;padding:18px 0;border-bottom:1px solid var(--line);margin-bottom:36px}
 .tnav .brand{font-family:var(--mono);font-weight:500;font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:#cdd9e8;display:inline-flex;align-items:center;min-height:44px}
 .tnav .brand .sig{color:var(--term)}.tnav .brand .dim{color:var(--dim)}
-.tnav .lnk{display:flex;gap:20px;align-items:center;flex-wrap:wrap}
-.tnav .lnk a{font-family:var(--mono);font-size:12px;letter-spacing:.06em;color:var(--muted);display:inline-flex;align-items:center;min-height:44px}
+.tnav .lnk{display:flex;gap:15px;align-items:center;flex-wrap:wrap}
+.tnav .lnk a{font-family:var(--mono);font-size:11.5px;letter-spacing:.05em;color:var(--muted);display:inline-flex;align-items:center;min-height:44px}
 .tnav .lnk a:hover{color:#fff}.tnav .lnk a.active{color:var(--term);border-bottom:1px solid var(--term)}
 @media(max-width:640px){.tnav{flex-direction:column;gap:8px;align-items:flex-start}.tnav .lnk{flex-wrap:wrap;gap:14px}}
 h1{font-family:var(--serif);font-size:clamp(34px,5vw,50px);line-height:1.08;margin:0 0 14px;letter-spacing:-.015em;font-weight:600}
@@ -720,7 +720,7 @@ const CONNECT_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"
 <title>Connect your IDE · Shipyard Inference</title>
 ${TERMINAL_FONTS}
 <style>${TERMINAL_CSS}
-.wrap{max-width:760px}
+.wrap{max-width:860px}
 .k{font-family:var(--mono);font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:18px 0 4px}
 .key{color:var(--green);word-break:break-all}
 .card.hero{border-color:#22345a;background:rgba(15,26,48,.6)}
