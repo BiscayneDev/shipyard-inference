@@ -516,10 +516,9 @@ function keepAlive(p: Promise<unknown>): void {
 const TERMINAL_FONTS = `<link rel="icon" type="image/svg+xml" href="/favicon.svg"/><link rel="preconnect" href="https://fonts.googleapis.com"/><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/><link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;1,400;1,600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>`
 
 const TERMINAL_CSS = `
-:root{--bg:#050a18;--bg2:#0a1226;--panel:#0a1226;--panel2:#0f1a30;--line:#16223a;--line2:#22345a;--fg:#e8eef6;--muted:#8fa3bd;--dim:#5d7089;--term:#6b9ce0;--term2:#8fb3e0;--amber:#d8c9a8;--green:#86d6a8;--serif:"Playfair Display",Georgia,serif;--mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;--sans:"Inter",ui-sans-serif,-apple-system,"Segoe UI",Roboto,sans-serif}
+:root{--bg:#050a18;--bg2:#0a1226;--panel:#0a1226;--panel2:#0f1a30;--line:#16223a;--line2:#22345a;--fg:#e8eef6;--muted:#8fa3bd;--dim:#7e93ae;--term:#6b9ce0;--term2:#8fb3e0;--amber:#d8c9a8;--green:#86d6a8;--serif:"Playfair Display",Georgia,serif;--mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;--sans:"Inter",ui-sans-serif,-apple-system,"Segoe UI",Roboto,sans-serif}
 *{box-sizing:border-box}html{scroll-behavior:smooth}
 body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.65 var(--sans);-webkit-font-smoothing:antialiased;overflow-x:hidden}
-body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;background:radial-gradient(1000px 560px at 75% -12%,rgba(107,156,224,.10),transparent 62%),radial-gradient(700px 460px at 5% 2%,rgba(107,156,224,.06),transparent 55%)}
 body::after{content:"";position:fixed;inset:-50%;z-index:40;pointer-events:none;opacity:.18;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.05'/%3E%3C/svg%3E");mix-blend-mode:overlay}
 .wrap{max-width:880px;margin:0 auto;padding:0 26px 70px;position:relative;z-index:1}
 a{color:var(--term);text-decoration:none}a:hover{color:var(--fg)}
@@ -543,7 +542,7 @@ h2 em{font-style:italic;font-weight:400;color:var(--term)}
 .pill{display:inline-flex;align-items:center;gap:9px;font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#a9c4e4;border:1px solid var(--line2);background:rgba(15,26,48,.6);border-radius:999px;padding:6px 14px;margin-bottom:20px}
 .pill .blip{width:7px;height:7px;border-radius:50%;background:var(--term);box-shadow:0 0 9px var(--term);animation:pulse 2.4s infinite}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
-.card,.panel{background:rgba(10,18,38,.6);border:1px solid var(--line);border-radius:14px;padding:20px 22px;margin:14px 0;backdrop-filter:blur(6px)}
+.card,.panel{background:#091224;border:1px solid var(--line);border-radius:14px;padding:20px 22px;margin:14px 0}
 .panel .num{font-family:var(--mono);font-size:10.5px;letter-spacing:.24em;color:var(--term);margin-bottom:10px;text-transform:uppercase}
 .panel h3,.card strong{font-size:15.5px;font-weight:600}
 label{display:block;font-family:var(--mono);font-size:11px;color:var(--muted);margin:14px 0 6px;text-transform:uppercase;letter-spacing:.08em}
@@ -573,7 +572,7 @@ footer{color:var(--muted);font-size:13px;padding:34px 0 0;border-top:1px solid v
 const navHtml = (active: string): string => {
   const link = (href: string, id: string, label: string): string =>
     `<a href="${href}"${id === active ? ' class="active"' : ''}>${label}</a>`
-  return `<header class="tnav"><a class="brand" href="/"><span class="sig">◢</span> shipyard <span class="dim">·</span> inference</a><div class="lnk">${link('/keys', 'keys', 'keys')}${link('/connect', 'connect', 'connect')}${link('/playground', 'playground', 'playground')}${link('/pricing', 'pricing', 'pricing')}${link('/me', 'me', 'usage')}${link('/dashboard/', 'dashboard', 'dashboard')}${link('/docs', 'docs', 'docs')}${link('/agents.md', 'agents', 'agents.md')}</div></header>`
+  return `<header class="tnav"><a class="brand" href="/">shipyard <span class="dim">·</span> inference</a><div class="lnk">${link('/keys', 'keys', 'keys')}${link('/connect', 'connect', 'connect')}${link('/playground', 'playground', 'playground')}${link('/pricing', 'pricing', 'pricing')}${link('/me', 'me', 'usage')}${link('/manifesto', 'manifesto', 'manifesto')}${link('/dashboard/', 'dashboard', 'dashboard')}${link('/docs', 'docs', 'docs')}${link('/agents.md', 'agents', 'agents.md')}</div></header>`
 }
 
 // ---------------------------------------------------------------------------
@@ -728,7 +727,7 @@ ${TERMINAL_FONTS}
 .divider{text-align:center;margin:20px 0 6px;font-family:var(--mono);font-size:12px;color:var(--dim);letter-spacing:.03em}
 .wallet{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
 .wtl{display:flex;gap:16px;align-items:flex-start}
-.wtl-ic{width:44px;height:44px;flex:0 0 44px;border:1px solid var(--line2);border-radius:12px;display:flex;align-items:center;justify-content:center;color:var(--term2);font-size:18px;background:rgba(15,26,48,.5)}
+.wtl-ic{width:44px;height:44px;flex:0 0 44px;border:1px solid var(--line2);border-radius:12px;display:flex;align-items:center;justify-content:center;color:var(--term2);font:500 12px var(--mono);letter-spacing:.08em;background:#070f20}
 .wtl-tx strong{font-size:16px}
 .wtl-tx .muted{margin-top:4px;font-size:13.5px;line-height:1.5}
 .wcnt{appearance:none;border:none;background:#cfe0f2;color:#071222;border-radius:999px;font:600 12.5px var(--mono);letter-spacing:.1em;text-transform:uppercase;padding:14px 26px;cursor:pointer}
@@ -748,7 +747,7 @@ ${navHtml('connect')}
 <!-- Door 1 (leads): one clean wallet-connect button — the whole login. -->
 <div class="card hero">
   <div class="wtl">
-    <div class="wtl-ic">◈</div>
+    <div class="wtl-ic">01</div>
     <div class="wtl-tx">
       <strong>Connect your wallet</strong>
       <div class="muted">Phantom · Solflare · Backpack · PayBox. Sign one message — that mints your key. Pay per request in USDC.</div>
@@ -766,8 +765,8 @@ ${navHtml('connect')}
 
 <!-- Door 2 (floor): one-command BYO; hidden when self-serve is closed. -->
 <div class="card hero cl">
-  <strong>Not open yet</strong>
-  <div class="note">Self-serve keys aren't open yet. Already have a key? Manage it on the <a href="/keys">keys page</a>.</div>
+  <strong>Keyless CLI self-serve — opening soon</strong>
+  <div class="note">Wallet-funded keys above are live now. Already have a key? Manage it on the <a href="/keys">keys page</a>.</div>
 </div>
 <div class="card hero ss">
   <strong>Fastest — one command</strong> <span class="muted">— adds the status line, keeps your model</span>
@@ -783,7 +782,7 @@ ${navHtml('connect')}
 
   <div class="card" id="fundcard">
     <div class="wtl">
-      <div class="wtl-ic">⚡</div>
+      <div class="wtl-ic">02</div>
       <div class="wtl-tx">
         <strong>Step 2 — open a payment channel</strong>
         <div class="muted">Sign once to escrow USDC on-chain. Your agent draws down from it per request — no per-call signing, no account, no subscription.</div>
@@ -812,7 +811,7 @@ ${navHtml('connect')}
 
   <div class="card" id="trycard">
     <div class="wtl">
-      <div class="wtl-ic">▶</div>
+      <div class="wtl-ic">03</div>
       <div class="wtl-tx">
         <strong>Step 3 — run your first prompt</strong>
         <div class="muted">A real request through your key. See what it costs and what you saved.</div>
@@ -1592,9 +1591,10 @@ ${TERMINAL_FONTS}
 .wrap{max-width:840px}
 .big{font:600 clamp(30px,4.4vw,42px)/1.1 var(--serif);letter-spacing:-.015em;margin:0 0 8px}
 .big em{font-style:italic;font-weight:400;color:var(--term)}
-.feat{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:24px 0}
-@media(max-width:680px){.feat{grid-template-columns:1fr}}
-.feat .card{margin:0;text-align:left}
+.feat{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:24px 0}
+.feat-cell{padding:16px 18px 16px 0}
+.feat-cell+.feat-cell{padding-left:18px;border-left:1px solid var(--line)}
+@media(max-width:680px){.feat{grid-template-columns:1fr}.feat-cell{padding:14px 0}.feat-cell+.feat-cell{padding-left:0;border-left:0;border-top:1px solid var(--line)}}
 .feat .fv{font:600 22px/1 var(--serif);color:var(--term);margin-bottom:6px}
 .feat .fk{font-family:var(--mono);font-size:10.5px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted)}
 .tier{font-family:var(--mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;border:1px solid var(--line2);border-radius:999px;padding:2px 9px;color:var(--term2)}
@@ -1604,9 +1604,9 @@ ${navHtml('pricing')}
 <h1 class="big">Pay per call. <em>Nothing else.</em></h1>
 <p class="sub">Pay per call in USDC over x402. No subscription or seats. No markup: each call draws down the metered provider rate. Routing picks the cheapest capable model; pinned models stay pinned. See the <a href="/compare.md">sourced comparison</a> for the math.</p>
 <div class="feat">
-  <div class="card"><div class="fv">$0.00</div><div class="fk">subscription fee</div></div>
-  <div class="card"><a href="/compare.md"><div class="fv">up to ~67%</div><div class="fk">vs direct sonnet-4-5 list →</div></a></div>
-  <div class="card"><div class="fv">USDC</div><div class="fk">per call over x402</div></div>
+  <div class="feat-cell"><div class="fv">$0.00</div><div class="fk">subscription fee</div></div>
+  <div class="feat-cell"><a href="/compare.md"><div class="fv">up to ~67%</div><div class="fk">vs direct sonnet-4-5 list →</div></a></div>
+  <div class="feat-cell"><div class="fv">USDC</div><div class="fk">per call over x402</div></div>
 </div>
 <div class="card">
   <strong>Routed model rates</strong> <span class="muted">— per 1M tokens, live from the single sourced catalog. When a proxy route (such as Nous Portal) runs ~20% under vendor list, that saving is yours.</span>
