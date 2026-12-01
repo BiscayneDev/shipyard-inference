@@ -81,6 +81,7 @@ import {
   SELF_SERVE_CLOSED_BODY,
   x402Config,
   MemoryChannelStore,
+  runDeepHealthParityCheck,
   type GatewayConfig,
   type ProjectSpendStore,
   type ApiKeyStore,
@@ -1638,7 +1639,28 @@ ${feeComparisonSection()}
 const app = new Hono()
 app.use('*', cors({ origin: '*' }))
 const x402Cfg = x402Config(process.env)
-app.get('/healthz', (c) => c.json({ status: 'ok', source: SOURCE, candidates: candidates.map((c) => c.id), persistent: Boolean(store), x402: x402Cfg ? { priceUsdc: x402Cfg.priceUsdc, network: x402Cfg.network, treasury: x402Cfg.treasury } : null }))
+app.get('/healthz', async (c) => {
+  const base = {
+    status: 'ok' as 'ok' | 'degraded',
+    source: SOURCE,
+    candidates: candidates.map((cand) => cand.id),
+    persistent: Boolean(store),
+    x402: x402Cfg ? { priceUsdc: x402Cfg.priceUsdc, network: x402Cfg.network, treasury: x402Cfg.treasury } : null,
+  }
+  const wantDeep = c.req.query('deep') === '1' || c.req.query('deep') === 'true'
+  if (!wantDeep) return c.json(base)
+  if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_KEY) {
+    return c.json({ ...base, parity: null })
+  }
+  const parity = await runDeepHealthParityCheck({
+    supabaseUrl: process.env.SUPABASE_URL,
+    supabaseKey: process.env.SUPABASE_SERVICE_KEY,
+    apiKeysTable: process.env.SUPABASE_API_KEYS_TABLE,
+    telemetryTable: process.env.SUPABASE_TELEMETRY_TABLE,
+  })
+  const status = parity.ok ? 'ok' : 'degraded'
+  return c.json({ ...base, status, parity }, parity.ok ? 200 : 503)
+})
 
 // Landing page at `/`. Registered before the operator mount so it wins over the
 // operator's static catch-all (which otherwise serves the dashboard SPA here).
