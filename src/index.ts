@@ -4,6 +4,8 @@ export type { AnthropicProviderOptions } from './providers/anthropic.js'
 export { OpenAIProvider } from './providers/openai.js'
 export type { OpenAIProviderOptions } from './providers/openai.js'
 export { createNousProvider } from './providers/nous.js'
+export { createGreyRidgeProvider } from './providers/greyridge.js'
+export type { GreyRidgeProviderOptions } from './providers/greyridge.js'
 export {
   createHopscotchProvider,
   createHopscotchCandidate,
