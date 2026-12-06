@@ -35,6 +35,25 @@ export interface AnthropicProviderOptions {
   promptCaching?: boolean
 }
 
+/**
+ * Anthropic retired bare `claude-sonnet-4-5` on 2026-11-30 (HTTP 404 `not_found_error`).
+ * Map retired/unpinned 4.5 wire IDs to Anthropic's active production wire IDs at the
+ * identical pricing tier so pinned and auto-routed calls succeed cleanly.
+ */
+const RETIRED_ANTHROPIC_WIRE_MODELS: Readonly<Record<string, string>> = {
+  'claude-sonnet-4-5': 'claude-sonnet-4-6',
+  'anthropic/claude-sonnet-4-5': 'claude-sonnet-4-6',
+  'claude-haiku-4-5': 'claude-haiku-4-5-20251001',
+  'anthropic/claude-haiku-4-5': 'claude-haiku-4-5-20251001',
+  'claude-opus-4-5': 'claude-opus-4-5-20251101',
+  'anthropic/claude-opus-4-5': 'claude-opus-4-5-20251101',
+}
+
+export function resolveAnthropicWireModel(model: string): string {
+  const trimmed = model.trim()
+  return RETIRED_ANTHROPIC_WIRE_MODELS[trimmed] ?? trimmed
+}
+
 export class AnthropicProvider implements LLMProvider {
   private client: Anthropic
   private defaultModel: string
@@ -155,7 +174,7 @@ export class AnthropicProvider implements LLMProvider {
         : params.system
 
     return {
-      model: params.model ?? this.defaultModel,
+      model: resolveAnthropicWireModel(params.model ?? this.defaultModel),
       max_tokens: params.maxTokens ?? this.defaultMaxTokens,
       system,
       messages: params.messages.map((msg) => this.toAnthropicMessage(msg)),

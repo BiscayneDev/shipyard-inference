@@ -59,3 +59,24 @@ test('over-constrained hints throw NoCapableModelError', async () => {
     NoCapableModelError,
   )
 })
+
+test('retired or missing upstream model 404 (not_found_error) fails over to the next candidate', async () => {
+  const retired404 = Object.assign(
+    new Error(
+      '404 {"type":"error","error":{"type":"not_found_error","message":"model: claude-sonnet-4-5 was not found. It was retired on 2026-11-30."}}',
+    ),
+    { status: 404 },
+  )
+  const primary = candidate('anthropic', throwingProvider(retired404), [model('claude-sonnet-4-5')])
+  const fallback = candidate('openai', staticProvider('recovered-from-retired-model'), [model('gpt-4.1-mini')])
+
+  const router = withFailover(primary, fallback)
+  const res = await router.chat(chatParams())
+  assert.equal(res.content, 'recovered-from-retired-model')
+
+  const { resolveAnthropicWireModel } = await import('../src/providers/anthropic.js')
+  assert.equal(resolveAnthropicWireModel('claude-sonnet-4-5'), 'claude-sonnet-4-6')
+  assert.equal(resolveAnthropicWireModel('claude-haiku-4-5'), 'claude-haiku-4-5-20251001')
+  assert.equal(resolveAnthropicWireModel('claude-opus-4-5'), 'claude-opus-4-5-20251101')
+  assert.equal(resolveAnthropicWireModel('claude-sonnet-4-6'), 'claude-sonnet-4-6')
+})

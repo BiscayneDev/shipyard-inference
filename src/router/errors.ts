@@ -48,11 +48,35 @@ export function isContentPolicyBlocked(err: unknown): boolean {
 export function isRetryable(err: unknown): boolean {
   if (err == null || typeof err !== 'object') return false
 
+  if (isContentPolicyBlocked(err)) return false
+
   const status = (err as { status?: unknown }).status
+  const message = (err as { message?: unknown }).message
+  const lowerMessage = typeof message === 'string' ? message.toLowerCase() : ''
+
+  // Retired, deprecated, or provider-missing model IDs (e.g. Anthropic HTTP 404
+  // `not_found_error: model: claude-sonnet-4-5 was not found. It was retired...`)
+  // MUST fail over to the next candidate before the generic 4xx caller-error guard.
+  if (lowerMessage) {
+    if (lowerMessage.includes('deprecat') || lowerMessage.includes('was retired') || lowerMessage.includes('retired on')) {
+      return true
+    }
+    if (
+      status === 404 &&
+      (lowerMessage.includes('not_found_error') ||
+        (lowerMessage.includes('model') && lowerMessage.includes('not found')))
+    ) {
+      return true
+    }
+    if (lowerMessage.includes('overloaded')) {
+      return true
+    }
+  }
+
   if (typeof status === 'number') {
     if (status === 429) return true
     if (status >= 500 && status <= 599) return true
-    // 4xx other than 429 are caller errors — don't fail over.
+    // 4xx other than 429 (and 404 retired/missing model above) are caller errors — don't fail over.
     if (status >= 400 && status < 500) return false
   }
 
@@ -61,13 +85,9 @@ export function isRetryable(err: unknown): boolean {
     return true
   }
 
-  const message = (err as { message?: unknown }).message
-  if (typeof message === 'string') {
-    const m = message.toLowerCase()
-    if (m.includes('deprecat')) return true
-    if (m.includes('overloaded')) return true
+  if (lowerMessage) {
     // Network-ish failures with no status attached.
-    if (status === undefined && (m.includes('timeout') || m.includes('fetch failed'))) {
+    if (status === undefined && (lowerMessage.includes('timeout') || lowerMessage.includes('fetch failed'))) {
       return true
     }
   }

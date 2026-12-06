@@ -155,6 +155,23 @@ export const SOURCED_CLOUD_MODELS: readonly SourcedModelRow[] = [
     checked_at: CURATED_CATALOG_CHECKED_AT,
   },
   {
+    id: 'claude-sonnet-4-6',
+    canonicalModel: 'claude-sonnet-4-6',
+    aliases: [],
+    route: 'anthropic',
+    inputCostPerMTok: 3,
+    outputCostPerMTok: 15,
+    cacheReadCostPerMTok: 0.3,
+    cacheWriteCostPerMTok: 3.75,
+    contextWindow: 200_000,
+    tier: 'standard',
+    tools: true,
+    reasoning: true,
+    capabilities: ['tools', 'vision', 'json', 'reasoning'],
+    source_url: CLAUDE_PRICING_URL,
+    checked_at: CURATED_CATALOG_CHECKED_AT,
+  },
+  {
     id: 'claude-opus-4-5',
     canonicalModel: 'claude-opus-4-5',
     aliases: [],
@@ -545,6 +562,7 @@ export function findCatalogRow(modelId: string, route?: CatalogRoute): SourcedMo
 /** Default model list wired on the direct `anthropic` candidate (`app.ts`). */
 export const DIRECT_ANTHROPIC_MODELS: ModelMetadata[] = catalogModelsForRoute('anthropic', [
   'claude-haiku-4-5',
+  'claude-sonnet-4-6',
   'claude-sonnet-4-5',
 ])
 
