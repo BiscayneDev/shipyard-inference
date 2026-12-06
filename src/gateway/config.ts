@@ -1,5 +1,11 @@
-import type { ProviderCandidate, ModelMetadata, ModelTier } from '../router/candidates.js'
-import { CURATED_CATALOG_CHECKED_AT, findCatalogRow, type CatalogRoute } from '../catalog/models.js'
+import type { ProviderCandidate, ModelMetadata, ModelTier, ZdrQualification } from '../router/candidates.js'
+import {
+  CATALOG_PRICE_VERSION,
+  CURATED_CATALOG_CHECKED_AT,
+  defaultZdrForRoute,
+  findCatalogRow,
+  type CatalogRoute,
+} from '../catalog/models.js'
 import type { AutoTierResult } from '../router/jev-tier.js'
 import type { RoutingStrategy } from '../router/strategy.js'
 import type { RouterEvent } from '../router/router.js'
@@ -39,6 +45,11 @@ export interface GatewayModelMetadata {
   reasoning: boolean
   source_url: string | null
   checked_at: string | null
+  price_version?: string
+  zdr_status?: ZdrQualification
+  zdr_source_url?: string | null
+  pin_only?: boolean
+  uncensored?: boolean
   aliases?: string[]
   vendor_list_input_per_mtok?: number
   vendor_list_output_per_mtok?: number
@@ -347,6 +358,11 @@ function buildModelXShipyard(
       reasoning: true,
       source_url: GATEWAY_DOC_SOURCE_URL,
       checked_at: CURATED_CATALOG_CHECKED_AT,
+      price_version: CATALOG_PRICE_VERSION,
+      zdr_status: 'provider_default',
+      zdr_source_url: 'https://shipyard-inference.vercel.app/pricing.md#zero-data-retention',
+      pin_only: false,
+      uncensored: false,
     }
   }
 
@@ -356,11 +372,13 @@ function buildModelXShipyard(
     ownedBy === 'hopscotch' ||
     ownedBy === 'nous' ||
     ownedBy === 'openrouter' ||
+    ownedBy === 'lyber' ||
     ownedBy === 'ollama'
       ? (ownedBy as CatalogRoute)
       : undefined
   const cat = findCatalogRow(id, routeHint)
   const ov = overrides?.[id]
+  const fallbackZdr = routeHint ? defaultZdrForRoute(routeHint, id) : undefined
 
   const inp = declared?.inputCostPerMTok ?? ov?.inputCostPerMTok ?? cat?.inputCostPerMTok
   const out = declared?.outputCostPerMTok ?? ov?.outputCostPerMTok ?? cat?.outputCostPerMTok
@@ -373,6 +391,16 @@ function buildModelXShipyard(
   const tier = declared?.tier ?? ov?.tier ?? cat?.tier ?? 'standard'
   const sourceUrl = declared?.sourceUrl ?? ov?.sourceUrl ?? cat?.source_url ?? null
   const checkedAt = declared?.checkedAt ?? ov?.checkedAt ?? cat?.checked_at ?? null
+  const priceVersion =
+    declared?.priceVersion ?? ov?.priceVersion ?? cat?.price_version ?? CATALOG_PRICE_VERSION
+  const zdrStatus =
+    declared?.zdrStatus ?? ov?.zdrStatus ?? cat?.zdr_status ?? fallbackZdr?.status ?? 'provider_default'
+  const zdrSourceUrl =
+    declared?.zdrSourceUrl ?? ov?.zdrSourceUrl ?? cat?.zdr_source_url ?? fallbackZdr?.sourceUrl ?? null
+  const pinOnly = Boolean(declared?.pinOnly ?? ov?.pinOnly ?? cat?.pinOnly)
+  const uncensored = Boolean(
+    declared?.uncensored ?? ov?.uncensored ?? cat?.uncensored ?? caps.includes('uncensored'),
+  )
   const aliases = declared?.aliases ?? cat?.aliases
   const vendorIn = declared?.vendorListInputPerMTok ?? cat?.vendorListInputPerMTok
   const vendorOut = declared?.vendorListOutputPerMTok ?? cat?.vendorListOutputPerMTok
@@ -389,6 +417,11 @@ function buildModelXShipyard(
     reasoning: cat ? cat.reasoning : caps.includes('reasoning'),
     source_url: sourceUrl,
     checked_at: checkedAt,
+    price_version: priceVersion,
+    zdr_status: zdrStatus,
+    zdr_source_url: zdrSourceUrl,
+    pin_only: pinOnly,
+    uncensored,
     ...(aliases && aliases.length > 0 ? { aliases: [...aliases] } : {}),
     ...(vendorIn !== undefined ? { vendor_list_input_per_mtok: vendorIn } : {}),
     ...(vendorOut !== undefined ? { vendor_list_output_per_mtok: vendorOut } : {}),
@@ -470,6 +503,11 @@ export function resolveModelList(config: GatewayConfig): GatewayModel[] {
           reasoning: false,
           source_url: TYPESAFE_DOC_SOURCE_URL,
           checked_at: CURATED_CATALOG_CHECKED_AT,
+          price_version: CATALOG_PRICE_VERSION,
+          zdr_status: 'provider_default',
+          zdr_source_url: TYPESAFE_DOC_SOURCE_URL,
+          pin_only: false,
+          uncensored: false,
         },
       })
     }

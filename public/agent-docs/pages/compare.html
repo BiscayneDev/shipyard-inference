@@ -17,9 +17,9 @@ a{color:var(--term)}.note{font-size:13px;color:var(--muted)}.good{color:var(--gr
 @media(max-width:700px){table{font-size:11px}th,td{padding:7px 5px}}
 </style></head><body><div class="wrap">
 <header class="tnav"><a class="brand" href="/"><span class="sig">◢</span> shipyard <span class="dim">·</span> inference</a><nav class="lnk"><a href="/pricing">pricing</a><a href="/connect">connect</a><a href="/docs/quickstart">quickstart</a><a href="/compare">compare</a><a href="/agents.md">agents.md</a><a href="/manifesto">manifesto</a></nav></header>
-<span class="pill"><span class="blip"></span> sourced · identical workload · checked 2026-11-28</span>
+<span class="pill"><span class="blip"></span> sourced · price version 2026-12-06-v2 · checked 2026-11-28</span>
 <h1>Compare, <em>honestly.</em></h1>
-<p class="sub">Same model class, same token volume: <strong>1M input + 1M output</strong>. Every figure has a source and a date. Where we don't know, we say so.</p>
+<p class="sub">Same model class, same token volume: <strong>1M input + 1M output</strong>. Every figure has a source and a date. The Router's published price version governs billing, and pinned models never get substituted.</p>
 <div class="card"><strong>Token prices</strong>
 <table><thead><tr><th>Route</th><th>Model</th><th class="num">In /1M</th><th class="num">Out /1M</th><th class="num">Run</th><th>Source</th></tr></thead><tbody>
 <tr><td class="mono">Inference · auto</td><td>claude-haiku-4-5 (curated alias)</td><td class="num">$1.00</td><td class="num">$5.00</td><td class="num">$6.00</td><td><a href="https://platform.claude.com/docs/en/about-claude/pricing">Claude API pricing</a></td></tr>
@@ -29,6 +29,11 @@ a{color:var(--term)}.note{font-size:13px;color:var(--muted)}.good{color:var(--gr
 <tr><td class="mono">Direct · Anthropic</td><td>Claude Haiku 4.5</td><td class="num">$1.00</td><td class="num">$5.00</td><td class="num">$6.00</td><td><a href="https://platform.claude.com/docs/en/about-claude/pricing">Claude API pricing</a></td></tr>
 <tr><td class="mono">Inference · baseline</td><td>claude-sonnet-4-5</td><td class="num">$3.00</td><td class="num">$15.00</td><td class="num">$18.00</td><td><a href="https://platform.claude.com/docs/en/about-claude/pricing">Claude API pricing</a></td></tr>
 </tbody></table><p class="note">Sources checked 2026-11-28. Haiku 4.5 is $1/$5 under both direct/Hopscotch ids; Nous Portal meters <code>anthropic/claude-haiku-4.5</code> at $0.80/$4.00 (~20% below list).</p></div>
+<div class="card"><strong>Measured speed &amp; quality benchmarks</strong> <span class="note">· Measured 28 November 2026 · recorded 36-task run (<code>eval/run.mts --live</code>)</span>
+<table><thead><tr><th>Route / Competitor</th><th>Workload</th><th class="num">Pass rate</th><th class="num">p50</th><th class="num">p95</th><th class="num">Metered cost</th></tr></thead><tbody>
+<tr><td class="mono">Shipyard · model: "auto"</td><td>36 tasks (12 code · 12 tool · 12 reason)</td><td class="num good">97.2% (35/36)</td><td class="num">1,637 ms</td><td class="num">9,360 ms</td><td class="num good">$0.003934</td></tr>
+<tr><td class="mono">Direct Anthropic · claude-sonnet-4-5</td><td>36 tasks (12 code · 12 tool · 12 reason)</td><td class="num">100.0% (36/36)</td><td class="num">1,727 ms</td><td class="num">4,664 ms</td><td class="num">$0.105507</td></tr>
+</tbody></table><p class="note">Every task, prompt, latency, and per-call cost is committed in <code>docs/2026-11-28-eval-results.md</code>. On this 36-task suite, Jev auto-routing selected <code>gpt-4o-mini</code> (24) and <code>gpt-4.1-mini</code> (12), cutting cost by 96.3% with 1 missed reasoning task.</p></div>
 <div class="card"><strong>Platform and settlement fees</strong>
 <table><thead><tr><th>Route</th><th>Inference markup</th><th>Fee on funding</th><th>Source</th></tr></thead><tbody>
 <tr><td class="mono">Inference · x402</td><td>0%</td><td>None on the inference side; one on-chain settle per channel close</td><td><a href="/pricing">/pricing</a></td></tr>

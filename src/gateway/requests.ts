@@ -55,6 +55,8 @@ export interface RequestRecord {
   tier?: string
   tokens?: RequestTokens
   costUsd?: number
+  /** Published price catalog version governing billing for this request. */
+  priceVersion?: string
   /** False when served on the caller's own upstream key (BYOK) — never debited. */
   billed?: boolean
   /** Classified terminal outcome (docs/billing-outcomes.md). */
@@ -143,6 +145,7 @@ const RETAINED_FIELDS = [
   'tier',
   'tokens',
   'costUsd',
+  'priceVersion',
   'billed',
   'outcome',
   'ttftMs',
