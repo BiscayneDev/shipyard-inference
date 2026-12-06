@@ -119,7 +119,7 @@ test('ZDR needle: the submitted prompt never appears in the lookup response', as
   // The response carries ONLY the retention allow-list — no prompt/body/content keys.
   const record = JSON.parse(text) as Record<string, unknown>
   const allowed = new Set([
-    'id', 'model', 'provider', 'tier', 'tokens', 'costUsd',
+    'id', 'model', 'provider', 'tier', 'tokens', 'costUsd', 'priceVersion',
     'billed', 'outcome', 'createdAt', 'ttftMs', 'durationMs',
   ])
   for (const key of Object.keys(record)) {

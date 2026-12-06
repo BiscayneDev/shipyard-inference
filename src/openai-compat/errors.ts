@@ -1,4 +1,8 @@
-import { NoCapableModelError, isContentPolicyBlocked } from '../router/errors.js'
+import {
+  NoCapableModelError,
+  PinnedModelSubstitutedError,
+  isContentPolicyBlocked,
+} from '../router/errors.js'
 import { SpendCapError, PaymentError } from '../payment/types.js'
 import type { OpenAIErrorBody } from './types.js'
 
@@ -22,6 +26,10 @@ export function toOpenAIError(err: unknown): { status: number; body: OpenAIError
   } else if (err instanceof PaymentError) {
     status = 402
     type = 'payment_error'
+  } else if (err instanceof PinnedModelSubstitutedError) {
+    status = 502
+    type = 'api_error'
+    code = err.code
   } else if (isContentPolicyBlocked(err)) {
     const upstream = (err as { status?: unknown }).status
     status = typeof upstream === 'number' && upstream >= 400 && upstream < 500 ? upstream : 400

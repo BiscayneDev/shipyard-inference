@@ -5,9 +5,12 @@ import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   CATALOG,
+  CATALOG_PRICE_VERSION,
+  CATALOG_PRICE_VERSION_HISTORY,
   SOURCED_CLOUD_MODELS,
   DIRECT_ANTHROPIC_MODELS,
   DIRECT_OPENAI_MODELS,
+  defaultZdrForRoute,
   findCatalogRow,
   type SourcedModelRow,
 } from '../src/catalog/models.js'
@@ -25,7 +28,19 @@ export function validateCatalogRows(
 ): string[] {
   const errors: string[] = []
 
+  const knownVersions = new Set(CATALOG_PRICE_VERSION_HISTORY.map((h) => h.version))
+  if (
+    CATALOG_PRICE_VERSION_HISTORY.length === 0 ||
+    CATALOG_PRICE_VERSION_HISTORY[CATALOG_PRICE_VERSION_HISTORY.length - 1]?.version !==
+      CATALOG_PRICE_VERSION
+  ) {
+    errors.push('CATALOG_PRICE_VERSION must equal the latest entry in CATALOG_PRICE_VERSION_HISTORY')
+  }
+
   for (const row of rows) {
+    if (row.price_version && !knownVersions.has(row.price_version)) {
+      errors.push(`row ${row.route}:${row.id} cites unknown price_version '${row.price_version}'`)
+    }
     if (!row.source_url || !/^https?:\/\/.+/.test(row.source_url)) {
       errors.push(`row ${row.route}:${row.id} lacks a valid https source_url`)
     }
@@ -93,7 +108,14 @@ function parseDollarCell(cell: string): number | null {
 export function validatePricingMarkdown(pricingMd: string, compareMd: string): string[] {
   const errors: string[] = []
 
-  // 1. Parse pricing.md table rows: | `model` | route | tier | $in | $out | $cache | vendor | ctx | source | checked |
+  if (!pricingMd.includes(CATALOG_PRICE_VERSION)) {
+    errors.push(`pricing.md must cite current CATALOG_PRICE_VERSION '${CATALOG_PRICE_VERSION}'`)
+  }
+  if (!compareMd.includes(CATALOG_PRICE_VERSION)) {
+    errors.push(`compare.md must cite current CATALOG_PRICE_VERSION '${CATALOG_PRICE_VERSION}'`)
+  }
+
+  // 1. Parse pricing.md table rows: | `model` | route | tier | $in | $out | $cache | vendor | ctx | source | checked | zdr |
   const pricingLines = pricingMd.split('\n').filter((l) => l.trim().startsWith('| `'))
   if (pricingLines.length === 0) {
     errors.push('pricing.md contains no backtick-quoted model rows')
@@ -113,11 +135,16 @@ export function validatePricingMarkdown(pricingMd: string, compareMd: string): s
     const cache = parseDollarCell(cols[5] ?? '')
     const sourceCol = cols[8] ?? ''
     const checkedCol = cols[9] ?? ''
+    const zdrCol = cols[10] ?? ''
 
     const cat = findCatalogRow(modelId, route)
     if (!cat) {
       errors.push(`pricing.md row '${modelId}' (${route}) not found in SOURCED_CLOUD_MODELS`)
       continue
+    }
+    const expectedZdr = cat.zdr_status ?? defaultZdrForRoute(route, modelId).status
+    if (zdrCol && zdrCol !== expectedZdr) {
+      errors.push(`pricing.md ZDR drift for ${modelId} (${route}): doc='${zdrCol}' vs catalog='${expectedZdr}'`)
     }
     if (cat.tier !== tier) {
       errors.push(`pricing.md tier drift for ${modelId}: doc='${tier}' vs catalog='${cat.tier}'`)

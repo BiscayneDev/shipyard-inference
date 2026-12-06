@@ -13,6 +13,11 @@ export function isCapable(
   hints: RoutingHints | undefined,
   params: LLMChatParams,
 ): boolean {
+  // Pin-only checkpoints NEVER enter
+  // `model: "auto"` or unpinned strategy selection under any circumstance; they
+  // are only eligible when explicitly pinned via `hints.pin`.
+  if (meta.pinOnly && !hints?.pin) return false
+
   const caps = meta.capabilities
 
   // Tools: required explicitly or implied by a tool-bearing request.

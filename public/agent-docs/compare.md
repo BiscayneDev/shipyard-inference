@@ -1,6 +1,6 @@
 # Compare · Shipyard Inference vs OpenRouter vs direct provider
 
-Identical workload for every row: **1,000,000 input tokens + 1,000,000 output tokens** of the same model class. Prices are USD per 1M tokens. Sources and date checked are on every row. Unknowns are marked "Not stated" rather than guessed.
+Identical workload for every row: **1,000,000 input tokens + 1,000,000 output tokens** of the same model class. Prices are USD per 1M tokens (catalog price version `2026-12-06-v2`). Sources and date checked are on every row. Unknowns are marked "Not stated" rather than guessed.
 
 ## Token prices
 
@@ -13,6 +13,16 @@ Identical workload for every row: **1,000,000 input tokens + 1,000,000 output to
 | Direct provider (Anthropic) | Claude Haiku 4.5 | $1.00 | $5.00 | **$6.00** | [Claude API pricing](https://platform.claude.com/docs/en/about-claude/pricing) | 2026-11-28 |
 | Shipyard Inference (pinned baseline) | `claude-sonnet-4-5` | $3.00 | $15.00 | **$18.00** | Catalog `src/catalog/models.ts`; matches [Claude API pricing](https://platform.claude.com/docs/en/about-claude/pricing) | 2026-11-28 |
 | Direct provider (baseline) | Claude Sonnet 4.5 | $3.00 | $15.00 | **$18.00** | [Claude API pricing](https://platform.claude.com/docs/en/about-claude/pricing) | 2026-11-28 |
+
+## Measured speed & quality benchmarks (Measured 28 November 2026)
+
+Recorded live evaluation run (`node --import tsx eval/run.mts --live`, committed in `docs/2026-11-28-eval-results.md`, `n = 36` tasks: 12 coding, 12 tool-use, 12 reasoning):
+
+| Configuration / Route | Workload & sample | Strict pass rate | p50 latency | p95 latency | Total metered cost | Recorded run |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| `model: "auto"` (Shipyard Jev → OpenAI `gpt-4o-mini` / `gpt-4.1-mini`) | 36 tasks (12 code · 12 tool · 12 reason) | **97.2%** (35/36) | 1,637 ms | 9,360 ms | **$0.003934** | Measured 2026-11-28 (`docs/2026-11-28-eval-results.md`) |
+| Pinned `claude-sonnet-4-5` (Direct Anthropic baseline) | 36 tasks (12 code · 12 tool · 12 reason) | **100.0%** (36/36) | 1,727 ms | 4,664 ms | **$0.105507** | Measured 2026-11-28 (`docs/2026-11-28-eval-results.md`) |
+| Pinned `anthropic/claude-haiku-4-5-20251001` (Hopscotch prod window) | 4 live production calls (16,113 in + 548 out tok) | n/a (prod telemetry) | — | — | **$0.018853** | Measured 2026-10-22..2026-11-28 |
 
 ## Payment / platform fees
 
@@ -39,5 +49,5 @@ One run of `gpt-4o-mini` at 1M in + 1M out is **$0.75** ($0.15 + $0.60) at Shipy
 - **Measured live traffic & eval quality (checked 2026-11-28):**
   - **Production telemetry window (`2026-10-22` to `2026-11-28`, `n = 4` billed requests, `0` `model: "auto"` requests):** all 4 recorded production calls were pinned `anthropic/claude-haiku-4-5-20251001` via Hopscotch (16,113 input + 548 output tokens; metered cost `$0.018853` vs `$0.056559` against `claude-sonnet-4-5` list = 66.7%, and `$0.018853` = 0.0% against same-family Haiku 4.5 list). Because live `model: "auto"` sample size is `0`, Shipyard does not publish a live-traffic auto-routing discount figure.
   - **36-task live evaluation harness (`docs/2026-11-28-eval-results.md`, 2026-11-28, `n = 36` across 12 coding, 12 tool-use, 12 reasoning tasks):** `model: "auto"` passed **35/36 (97.2%)** at **$0.003934** total metered cost (p50 1,637 ms / p95 9,360 ms) vs pinned `claude-sonnet-4-5` passing **36/36 (100.0%)** at **$0.105507** (−96.3% cost on that workload, driven by model selection onto `gpt-4o-mini` and `gpt-4.1-mini`).
-- Shipyard Inference charges per call in USDC over x402. No subscription or seats.
+- Shipyard Inference charges per call in USDC over x402. No subscription or seats. The Router's published price version governs billing.
 - Provider list prices change. Re-check the linked sources and `GET /v1/models` before relying on any figure here.

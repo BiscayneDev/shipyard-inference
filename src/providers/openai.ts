@@ -69,10 +69,14 @@ export class OpenAIProvider implements LLMProvider {
     let content: string | null = null
     let stopReason: LLMResponse['stopReason'] = 'end_turn'
     let usage: UsageInfo | undefined
+    let streamModel: string | undefined
     const buffers = new Map<number, { id: string; name: string; args: string }>()
     const started = new Set<number>()
 
     for await (const chunk of stream) {
+      if (typeof chunk.model === 'string' && chunk.model.trim()) {
+        streamModel = chunk.model.trim()
+      }
       // Tolerate chunks without choices — e.g. the gateway's terminal
       // `x_shipyard` telemetry event and usage-only chunks from strict relays.
       const choice = chunk.choices?.[0]
@@ -112,7 +116,16 @@ export class OpenAIProvider implements LLMProvider {
       .sort(([a], [b]) => a - b)
       .map(([, b]) => ({ id: b.id, name: b.name, input: parseToolArguments(b.name, b.args) }))
 
-    yield { type: 'done', response: { content, toolCalls, stopReason, usage } }
+    yield {
+      type: 'done',
+      response: {
+        content,
+        toolCalls,
+        stopReason,
+        ...(streamModel ? { model: streamModel } : {}),
+        usage,
+      },
+    }
   }
 
   private buildRequest(
@@ -244,7 +257,15 @@ export class OpenAIProvider implements LLMProvider {
       stopReason = 'max_tokens'
     }
 
-    return { content, toolCalls, stopReason, usage: parseOpenAIUsage(response.usage) }
+    return {
+      content,
+      toolCalls,
+      stopReason,
+      ...(typeof response.model === 'string' && response.model.trim()
+        ? { model: response.model.trim() }
+        : {}),
+      usage: parseOpenAIUsage(response.usage),
+    }
   }
 }
 

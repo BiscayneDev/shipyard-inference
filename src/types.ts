@@ -149,6 +149,8 @@ export interface LLMResponse {
   content: string | null
   toolCalls: ToolCall[]
   stopReason: 'end_turn' | 'tool_use' | 'max_tokens'
+  /** Exact model identifier reported by the serving upstream provider, when present. */
+  model?: string
   /** Token usage from the upstream, when available. Optional — some proxies strip it. */
   usage?: UsageInfo
 }

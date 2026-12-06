@@ -65,6 +65,7 @@ import {
   RequestRecordRing,
   toLookupResponse,
 } from './requests.js'
+import { CATALOG_PRICE_VERSION } from '../catalog/models.js'
 import { isCapable } from '../router/capabilities.js'
 import { resolveModelMetadata } from '../router/pricing.js'
 import { estimateCostUsd } from '../router/strategy.js'
@@ -120,9 +121,8 @@ function explicitModelHints(
   for (const candidate of config.candidates) {
     for (const declared of candidate.models ?? []) {
       if (declared.model.toLowerCase() === requested) {
-        return isCapable(declared, undefined, params)
-          ? { pin: { provider: candidate.id, model: declared.model } }
-          : undefined
+        const pinHint: RoutingHints = { pin: { provider: candidate.id, model: declared.model } }
+        return isCapable(declared, pinHint, params) ? pinHint : undefined
       }
     }
   }
@@ -616,6 +616,8 @@ interface RequestContext {
   provider?: string
   /** Cost the request billied per provider metadata (actualCostUsd). */
   costUsd?: number
+  /** Catalog price version governing billing for this request. */
+  priceVersion?: string
   /** Tokens reported by the upstream on `request_completed`. */
   usage?: { inputTokens: number; outputTokens: number }
   /** How many provider candidates were attempted (route_selected attempts + 1). */
@@ -658,6 +660,7 @@ function capture(ctx: RequestContext, event: RouterEvent): void {
     ctx.completed = true
     if (event.model) ctx.model = event.model
     ctx.costUsd = event.actualCostUsd
+    if (event.priceVersion) ctx.priceVersion = event.priceVersion
     if (event.usage) ctx.usage = event.usage
     if (event.billed !== undefined) ctx.billed = event.billed
   } else if (event.type === 'failover') {
@@ -743,6 +746,7 @@ function recordRequest(
     ...(ctx.routing?.tier ? { tier: ctx.routing.tier } : {}),
     ...(fields.tokens ? { tokens: fields.tokens } : {}),
     ...(ctx.costUsd !== undefined ? { costUsd: ctx.costUsd } : {}),
+    priceVersion: ctx.priceVersion ?? CATALOG_PRICE_VERSION,
     // False only on a BYO (own-key) rung — mirrors the trailer's `billed:false`.
     billed: ctx.billed !== false,
     outcome: fields.outcome,
@@ -1116,6 +1120,7 @@ export function createGatewayApp(config: GatewayConfig): Hono {
     // Public capability preflight: SDKs and IDEs probe this route before they
     // have a key. Read-only — it advertises candidates, never routes or bills.
     // No other /v1 route is opened by this.
+    c.header('x-shipyard-price-version', CATALOG_PRICE_VERSION)
     // Read-only capability preflight: old deployments lack this header.
     if (config.decisions?.provider.decideOnce) {
       c.header('x-shipyard-decision-attempt-limit', '1')
@@ -1471,6 +1476,7 @@ export function createGatewayApp(config: GatewayConfig): Hono {
                   model: ctx.model,
                   provider: ctx.provider,
                   costUsd: ctx.costUsd,
+                  priceVersion: ctx.priceVersion ?? CATALOG_PRICE_VERSION,
                   // False when served on the caller's own upstream key.
                   billed: ctx.billed === false ? false : true,
                   // Classified terminal outcome (docs/billing-outcomes.md):
@@ -1543,6 +1549,7 @@ export function createGatewayApp(config: GatewayConfig): Hono {
         if (ctx.model) c.header('x-shipyard-model', ctx.model)
         if (ctx.provider) c.header('x-shipyard-provider', ctx.provider)
         if (ctx.costUsd !== undefined) c.header('x-shipyard-cost-usd', String(ctx.costUsd))
+        c.header('x-shipyard-price-version', ctx.priceVersion ?? CATALOG_PRICE_VERSION)
         if (ctx.routing) {
           c.header('x-shipyard-tier', ctx.routing.tier)
           c.header('x-shipyard-tier-source', ctx.routing.source)
@@ -1599,9 +1606,23 @@ export function createGatewayApp(config: GatewayConfig): Hono {
         durationMs: Date.now() - nonStreamStartedAt,
       })
       const completionBody = llmResponseToOpenAICompletion(res, body.model, id)
+      const wantsReceipt =
+        exposeCost &&
+        Boolean(
+          (body.shipyard as { include_receipt?: boolean } | undefined)?.include_receipt,
+        )
       return c.json(
-        sessionReceipt
-          ? { ...completionBody, x_shipyard: { session: sessionReceipt } }
+        sessionReceipt || wantsReceipt
+          ? {
+              ...completionBody,
+              x_shipyard: {
+                ...(ctx.model ? { model: ctx.model } : {}),
+                ...(ctx.provider ? { provider: ctx.provider } : {}),
+                ...(ctx.costUsd !== undefined ? { costUsd: ctx.costUsd } : {}),
+                priceVersion: ctx.priceVersion ?? CATALOG_PRICE_VERSION,
+                ...(sessionReceipt ? { session: sessionReceipt } : {}),
+              },
+            }
           : completionBody,
       )
     } catch (err) {
@@ -1884,6 +1905,7 @@ export function createGatewayApp(config: GatewayConfig): Hono {
         if (ctx.model) c.header('x-shipyard-model', ctx.model)
         if (ctx.provider) c.header('x-shipyard-provider', ctx.provider)
         if (ctx.costUsd !== undefined) c.header('x-shipyard-cost-usd', String(ctx.costUsd))
+        c.header('x-shipyard-price-version', ctx.priceVersion ?? CATALOG_PRICE_VERSION)
         if (ctx.routing) {
           c.header('x-shipyard-tier', ctx.routing.tier)
           c.header('x-shipyard-tier-source', ctx.routing.source)

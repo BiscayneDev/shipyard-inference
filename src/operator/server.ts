@@ -8,7 +8,11 @@ import { checkBearer } from '../gateway/auth.js'
 import { setSpendPaused, spendPauseState } from '../gateway/spend-pause.js'
 import { MemoryApiKeyStore, type ApiKeyIssueInput, type ApiKeyStore } from '../gateway/keys.js'
 import { probeHardware, ladderForHardware } from '../connect/hardware.js'
-import { CATALOG } from '../catalog/models.js'
+import {
+  CATALOG,
+  CATALOG_PRICE_VERSION,
+  CATALOG_PRICE_VERSION_HISTORY,
+} from '../catalog/models.js'
 import { matchLocalModels } from '../connect/ollama-probe.js'
 import type { TelemetryHub } from './hub.js'
 import type { IngestPayload } from './types.js'
@@ -180,7 +184,12 @@ export function createOperatorConsole(opts: OperatorConsoleOptions): Hono {
     if (catalogCache && Date.now() - catalogCache.at < 30_000) {
       return c.json(catalogCache.body)
     }
-    const body = { at: Date.now(), models: CATALOG }
+    const body = {
+      at: Date.now(),
+      priceVersion: CATALOG_PRICE_VERSION,
+      priceVersionHistory: CATALOG_PRICE_VERSION_HISTORY,
+      models: CATALOG,
+    }
     catalogCache = { at: Date.now(), body }
     return c.json(body)
   })

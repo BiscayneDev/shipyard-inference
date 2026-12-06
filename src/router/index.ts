@@ -53,7 +53,13 @@ export { SupabaseDecisionFeedback, SUPABASE_DECISION_FEEDBACK_SCHEMA } from './s
 export type { SupabaseDecisionFeedbackOptions } from './supabase-decision-feedback.js'
 export { estimateInputTokens } from './estimate.js'
 export { estimateCostUsd, DEFAULT_OUTPUT_CAP_TOKENS } from './strategy.js'
-export { NoCapableModelError, isRetryable } from './errors.js'
+export {
+  NoCapableModelError,
+  PinnedModelSubstitutedError,
+  assertPinnedModelNotSubstituted,
+  isContentPolicyBlocked,
+  isRetryable,
+} from './errors.js'
 export { ProviderHealthTracker } from './health.js'
 export type { ProviderHealthOptions } from './health.js'
 export { backoffDelayMs, retryAfterMs, nextRetryDelayMs } from './retry.js'

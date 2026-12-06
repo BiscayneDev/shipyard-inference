@@ -14,7 +14,13 @@ import type { CacheStore } from './cache.js'
 import { cacheKey } from './cache.js'
 import { responseToStream } from '../stream.js'
 import type { CompressionTransform } from './compress.js'
-import { NoCapableModelError, isRetryable } from './errors.js'
+import {
+  NoCapableModelError,
+  PinnedModelSubstitutedError,
+  assertPinnedModelNotSubstituted,
+  isRetryable,
+} from './errors.js'
+import { CATALOG_PRICE_VERSION } from '../catalog/models.js'
 import { ProviderHealthTracker } from './health.js'
 import { computeActualCostUsd, computeBaselineCostUsd, resolveModelMetadata } from './pricing.js'
 import type { UsageRecorder } from './usage.js'
@@ -98,6 +104,8 @@ export type RouterEvent =
       latencyMs: number
       /** True when the caller pinned a specific provider/model via `routingHints.pin`. */
       pinned?: boolean
+      /** Catalog price version governing billing for this request. */
+      priceVersion?: string
       /**
        * False when the request was served on a BYO (own-key) candidate — the
        * caller pays the upstream directly, so nothing is debited. Absent
@@ -245,24 +253,31 @@ export class Router implements LLMProvider {
         const startedAt = performance.now()
         try {
           const res = await this.chatAttempt(decision, compressed, opts?.signal)
-          if (this.opts.cache && key) await this.opts.cache.set(compressed, res)
+          if (this.isPinned(compressed)) {
+            assertPinnedModelNotSubstituted(decision.model, res.model, decision.meta?.aliases)
+          }
+          const exactModel = res.model && res.model !== 'stub' && res.model !== 'mock'
+            ? (decision.model ?? res.model)
+            : (decision.model ?? res.model)
+          const stampedRes = exactModel ? { ...res, model: exactModel } : res
+          if (this.opts.cache && key) await this.opts.cache.set(compressed, stampedRes)
           this.opts.health?.recordSuccess(decision.candidate.id)
           this.emit({
             type: 'route_success',
             candidateId: decision.candidate.id,
-            model: decision.model,
+            model: exactModel,
             attempt,
           })
           this.recordCompletion(
-            decision,
-            res.usage,
+            { ...decision, model: exactModel },
+            stampedRes.usage,
             performance.now() - startedAt,
             compressed.metadata?.userId,
             compressed.model,
             this.isPinned(compressed),
             compressed.metadata?.requestClass as string | undefined,
           )
-          return res
+          return stampedRes
         } catch (error) {
           lastError = error
           opts?.signal?.throwIfAborted()
@@ -383,23 +398,36 @@ export class Router implements LLMProvider {
         try {
           for await (const event of this.streamFromDecision(decision, compressed, opts)) {
             if (event.type === 'done') {
-              if (this.opts.cache && key) await this.opts.cache.set(compressed, event.response)
+              if (this.isPinned(compressed)) {
+                assertPinnedModelNotSubstituted(
+                  decision.model,
+                  event.response.model,
+                  decision.meta?.aliases,
+                )
+              }
+              const exactModel = decision.model ?? event.response.model
+              const stampedResponse = exactModel
+                ? { ...event.response, model: exactModel }
+                : event.response
+              if (this.opts.cache && key) await this.opts.cache.set(compressed, stampedResponse)
               this.opts.health?.recordSuccess(decision.candidate.id)
               this.emit({
                 type: 'route_success',
                 candidateId: decision.candidate.id,
-                model: decision.model,
+                model: exactModel,
                 attempt,
               })
               this.recordCompletion(
-                decision,
-                event.response.usage,
+                { ...decision, model: exactModel },
+                stampedResponse.usage,
                 performance.now() - startedAt,
                 compressed.metadata?.userId,
                 compressed.model,
                 this.isPinned(compressed),
                 compressed.metadata?.requestClass as string | undefined,
               )
+              yield { ...event, response: stampedResponse }
+              continue
             } else {
               committed = true
             }
@@ -770,6 +798,8 @@ export class Router implements LLMProvider {
           savedUsd,
         }
 
+    const priceVersion = meta?.priceVersion ?? CATALOG_PRICE_VERSION
+
     this.emit({
       type: 'request_completed',
       candidateId: decision.candidate.id,
@@ -783,6 +813,7 @@ export class Router implements LLMProvider {
       userId,
       latencyMs,
       pinned,
+      priceVersion,
       ...(byok ? { billed: false } : {}),
     })
     this.opts.usageRecorder?.record({

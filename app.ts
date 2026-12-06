@@ -26,6 +26,8 @@ import {
   OpenAIProvider,
   createOpenRouterProvider,
   createHopscotchCandidate,
+  CATALOG_PRICE_VERSION,
+  defaultZdrForRoute,
   costOptimized,
   GatewayTender,
   MemoryCreditStore,
@@ -1470,6 +1472,10 @@ interface PricingTableRow {
   ctx: number
   sourceUrl: string | null
   checkedAt: string | null
+  zdrStatus: string
+  zdrSourceUrl: string | null
+  pinOnly: boolean
+  uncensored: boolean
 }
 
 /** Build the routed-model rows from the live candidates, cheapest first per tier. */
@@ -1481,7 +1487,13 @@ function pricingData(): PricingTableRow[] {
       const key = `${cand.id}::${m.model}`
       if (seen.has(key)) continue
       seen.add(key)
-      const cat = findCatalogRow(m.model, cand.id as 'anthropic' | 'openai' | 'hopscotch' | 'nous' | 'openrouter' | 'ollama')
+      const routeId = (
+        ['anthropic', 'openai', 'hopscotch', 'nous', 'openrouter', 'ollama'].includes(cand.id)
+          ? cand.id
+          : 'anthropic'
+      ) as 'anthropic' | 'openai' | 'hopscotch' | 'nous' | 'openrouter' | 'ollama'
+      const cat = findCatalogRow(m.model, routeId)
+      const defZdr = defaultZdrForRoute(routeId, m.model)
       all.push({
         model: m.model,
         route: cand.id,
@@ -1494,6 +1506,10 @@ function pricingData(): PricingTableRow[] {
         ctx: m.contextWindow ?? 0,
         sourceUrl: m.sourceUrl ?? cat?.source_url ?? null,
         checkedAt: m.checkedAt ?? cat?.checked_at ?? null,
+        zdrStatus: m.zdrStatus ?? cat?.zdr_status ?? defZdr.status,
+        zdrSourceUrl: m.zdrSourceUrl ?? cat?.zdr_source_url ?? defZdr.sourceUrl,
+        pinOnly: Boolean(m.pinOnly ?? cat?.pinOnly),
+        uncensored: Boolean(m.uncensored ?? cat?.uncensored),
       })
     }
   }
@@ -1514,6 +1530,13 @@ function shortSourceLabel(url: string | null): string {
   }
 }
 
+function formatZdrLabel(status: string): string {
+  if (status === 'qualified') return 'ZDR qualified'
+  if (status === 'pending') return 'ZDR pending'
+  if (status === 'not_qualified') return 'ZDR not qualified'
+  return 'Gateway ZDR · API policy'
+}
+
 /** The rates table rows (rendered): data sourced from pricingData(). */
 function pricingRows(): string {
   const all = pricingData()
@@ -1526,11 +1549,22 @@ function pricingRows(): string {
       const srcCell = r.sourceUrl
         ? `<a href="${r.sourceUrl}" target="_blank" rel="noopener">${shortSourceLabel(r.sourceUrl)}</a>${r.checkedAt ? ` <span class="muted">(${r.checkedAt})</span>` : ''}`
         : '—'
+      const zdrText = formatZdrLabel(r.zdrStatus)
+      const zdrCell = r.zdrSourceUrl
+        ? `<a href="${r.zdrSourceUrl}" target="_blank" rel="noopener">${zdrText}</a>`
+        : zdrText
+      const flags = [
+        r.uncensored ? '<span class="tier" title="Abliterated / uncensored checkpoint">uncensored</span>' : '',
+        r.pinOnly ? '<span class="tier" title="Served only when explicitly pinned; never enters auto">pin-only</span>' : '',
+      ]
+        .filter(Boolean)
+        .join(' ')
       return (
-        `<tr><td class="mono">${r.model}</td><td><span class="tier">${r.tier}</span></td>` +
+        `<tr><td class="mono">${r.model}${flags ? ` ${flags}` : ''}</td><td><span class="tier">${r.tier}</span></td>` +
         `<td class="mono">$${r.in.toFixed(2)}</td><td class="mono">$${r.out.toFixed(2)}</td>` +
         `<td class="mono muted">${r.route}</td>` +
         `<td class="mono muted">${vendorCell}</td>` +
+        `<td class="mono muted">${zdrCell}</td>` +
         `<td class="mono muted">${r.ctx >= 1_000_000 ? r.ctx / 1_000_000 + 'M' : r.ctx >= 1000 ? Math.round(r.ctx / 1000) + 'k' : r.ctx}</td>` +
         `<td>${srcCell}</td></tr>`
       )
@@ -1610,11 +1644,11 @@ ${navHtml('pricing')}
   <div class="feat-cell"><div class="fv">USDC</div><div class="fk">per call over x402</div></div>
 </div>
 <div class="card">
-  <strong>Routed model rates</strong> <span class="muted">— per 1M tokens, live from the single sourced catalog. When a proxy route (such as Nous Portal) runs ~20% under vendor list, that saving is yours.</span>
+  <strong>Routed model rates</strong> <span class="muted">— per 1M tokens, live from the single sourced catalog (price version <code>${CATALOG_PRICE_VERSION}</code>). The Router's published price version governs billing, and we never substitute another model when you pin one.</span>
   <table>
-    <thead><tr><th>Model</th><th>Tier</th><th>Input /1M</th><th>Output /1M</th><th>Route</th><th>Vendor list</th><th>Context</th><th>Source</th></tr></thead>
+    <thead><tr><th>Model</th><th>Tier</th><th>Input /1M</th><th>Output /1M</th><th>Route</th><th>Vendor list</th><th>Privacy / ZDR</th><th>Context</th><th>Source</th></tr></thead>
     <tbody>
-${rows}${hasLocal ? '\n      <tr><td class="mono">local / ollama</td><td><span class="tier">free</span></td><td class="mono">$0.00</td><td class="mono">$0.00</td><td class="mono muted">ollama</td><td class="mono muted">$0.00</td><td class="mono muted">your hardware</td><td>local ladder</td></tr>' : ''}
+${rows}${hasLocal ? '\n      <tr><td class="mono">local / ollama</td><td><span class="tier">free</span></td><td class="mono">$0.00</td><td class="mono">$0.00</td><td class="mono muted">ollama</td><td class="mono muted">$0.00</td><td class="mono muted">ZDR qualified</td><td class="mono muted">your hardware</td><td>local ladder</td></tr>' : ''}
     </tbody>
   </table>
   <p class="note">One sourced comparison: at 1M in + 1M out, <code>claude-haiku-4-5</code> at $1/$5 is <code>$6.00</code> vs direct <code>claude-sonnet-4-5</code> list at $3/$15 = <code>$18.00</code> — up to ~67% on that comparison. Model choice is part of the saving; a same-tier pinned baseline can be lower. <a href="/compare.md">Full comparison →</a></p>

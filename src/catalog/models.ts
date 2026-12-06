@@ -18,7 +18,7 @@
  *    `vendorListOutputPerMTok` record the vendor list price as a reference.
  *  - `hardwareFit` for local Ollama rows is derived from `src/connect/hardware.ts`.
  */
-import type { ModelMetadata, ModelTier } from '../router/candidates.js'
+import type { ModelMetadata, ModelTier, ZdrQualification } from '../router/candidates.js'
 import { ladderForHardware, type HardwareProfile } from '../connect/hardware.js'
 import {
   NOUS_CATALOG_CHECKED_AT,
@@ -28,7 +28,41 @@ import {
 
 export type HardwareFit = 'runs-on-8gb' | 'needs-32gb' | 'needs-64gb' | 'cloud-only'
 
-export type CatalogRoute = 'anthropic' | 'openai' | 'hopscotch' | 'nous' | 'openrouter' | 'ollama'
+export type CatalogRoute =
+  | 'anthropic'
+  | 'openai'
+  | 'hopscotch'
+  | 'nous'
+  | 'openrouter'
+  | 'ollama'
+
+export type { ZdrQualification }
+
+export interface CatalogPriceVersionEntry {
+  version: string
+  effectiveDate: string
+  summary: string
+}
+
+/**
+ * Append-only version log of Shipyard Inference's published price catalog.
+ * The Router's current published price version (`CATALOG_PRICE_VERSION`) governs
+ * billing and is stamped onto receipts and request records.
+ */
+export const CATALOG_PRICE_VERSION_HISTORY: readonly CatalogPriceVersionEntry[] = [
+  {
+    version: '2026-11-28-v1',
+    effectiveDate: '2026-11-28',
+    summary: 'Initial single sourced catalog across Anthropic, OpenAI, Hopscotch, Nous Portal, OpenRouter, and local Ollama.',
+  },
+  {
+    version: '2026-12-06-v2',
+    effectiveDate: '2026-12-06',
+    summary: 'Added versioned price catalog governance, per-route ZDR qualification metadata (including not_qualified routes), and claude-sonnet-4-6 active alias.',
+  },
+]
+
+export const CATALOG_PRICE_VERSION = '2026-12-06-v2'
 
 /** Authoritative sourced row for one (model, route) pair. */
 export interface SourcedModelRow {
@@ -68,6 +102,16 @@ export interface SourcedModelRow {
   vendorListOutputPerMTok?: number
   /** Optional URL for the vendor list reference when `source_url` is a proxy catalog. */
   vendorListSourceUrl?: string
+  /** Catalog price version governing billing for this row (defaults to `CATALOG_PRICE_VERSION`). */
+  price_version?: string
+  /** Per-route ZDR / data-handling qualification (defaults by route when omitted). */
+  zdr_status?: ZdrQualification
+  /** Public privacy / ZDR policy URL for this route. */
+  zdr_source_url?: string
+  /** True when the model is strictly pin-only (never enters `auto`). */
+  pinOnly?: boolean
+  /** True when the checkpoint is uncensored / abliterated. */
+  uncensored?: boolean
 }
 
 export interface CatalogEntry {
@@ -101,6 +145,16 @@ export interface CatalogEntry {
   source_url: string
   /** ISO date (`YYYY-MM-DD`) when `source_url` was verified. */
   checked_at: string
+  /** Published price version governing billing for this row. */
+  price_version: string
+  /** Per-route ZDR / data-handling qualification. */
+  zdr_status: ZdrQualification
+  /** Public privacy / ZDR policy URL for this route. */
+  zdr_source_url: string
+  /** True when the model never enters `auto` selection. */
+  pinOnly: boolean
+  /** True when the checkpoint is uncensored / abliterated. */
+  uncensored: boolean
   /** Minimum hardware class, derived from the ladder. */
   hardwareFit: HardwareFit
   /** Whether the local appliance ladder can serve it at all. */
@@ -108,12 +162,39 @@ export interface CatalogEntry {
 }
 
 const CLAUDE_PRICING_URL = 'https://platform.claude.com/docs/en/about-claude/pricing'
+const CLAUDE_PRIVACY_URL = 'https://privacy.anthropic.com/en/articles/10023548-how-long-do-you-store-my-organization-s-data'
 const GEMINI_PRICING_URL = 'https://ai.google.dev/gemini-api/docs/pricing'
+const GEMINI_PRIVACY_URL = 'https://ai.google.dev/gemini-api/docs/logs-policy'
 const OPENAI_PRICING_URL = 'https://developers.openai.com/api/docs/pricing.md'
+const OPENAI_PRIVACY_URL = 'https://openai.com/enterprise-privacy/'
 const OPENAI_GPT41_NANO_URL = 'https://developers.openai.com/api/docs/models/gpt-4.1-nano.md'
 const OPENROUTER_MODELS_URL = 'https://openrouter.ai/api/v1/models'
+const OPENROUTER_PRIVACY_URL = 'https://openrouter.ai/docs/guides/features/privacy'
+const NOUS_PRIVACY_URL = 'https://nousresearch.com/privacy-policy/'
 const LOCAL_LADDER_SOURCE_URL =
   'https://github.com/BiscayneDev/shipyard-inference/blob/main/src/connect/hardware.ts'
+
+export function defaultZdrForRoute(
+  route: CatalogRoute,
+  modelId?: string,
+): { status: ZdrQualification; sourceUrl: string } {
+  switch (route) {
+    case 'ollama':
+      return { status: 'qualified', sourceUrl: LOCAL_LADDER_SOURCE_URL }
+    case 'anthropic':
+      return { status: 'provider_default', sourceUrl: CLAUDE_PRIVACY_URL }
+    case 'openai':
+      return { status: 'provider_default', sourceUrl: OPENAI_PRIVACY_URL }
+    case 'hopscotch':
+      if (modelId?.startsWith('anthropic/')) return { status: 'provider_default', sourceUrl: CLAUDE_PRIVACY_URL }
+      if (modelId?.startsWith('google-aistudio/')) return { status: 'provider_default', sourceUrl: GEMINI_PRIVACY_URL }
+      return { status: 'provider_default', sourceUrl: OPENAI_PRIVACY_URL }
+    case 'nous':
+      return { status: 'provider_default', sourceUrl: NOUS_PRIVACY_URL }
+    case 'openrouter':
+      return { status: 'not_qualified', sourceUrl: OPENROUTER_PRIVACY_URL }
+  }
+}
 
 /** Date all hand-curated provider pricing pages were verified. */
 export const CURATED_CATALOG_CHECKED_AT = '2026-11-28'
@@ -491,6 +572,7 @@ export const SOURCED_CLOUD_MODELS: readonly SourcedModelRow[] = [
 
 /** Convert a sourced catalog row to the router's `ModelMetadata` shape. */
 export function toModelMetadata(row: SourcedModelRow): ModelMetadata {
+  const defZdr = defaultZdrForRoute(row.route, row.id)
   return {
     model: row.id,
     inputCostPerMTok: row.inputCostPerMTok,
@@ -504,6 +586,11 @@ export function toModelMetadata(row: SourcedModelRow): ModelMetadata {
     capabilities: [...row.capabilities],
     sourceUrl: row.source_url,
     checkedAt: row.checked_at,
+    priceVersion: row.price_version ?? CATALOG_PRICE_VERSION,
+    zdrStatus: row.zdr_status ?? defZdr.status,
+    zdrSourceUrl: row.zdr_source_url ?? defZdr.sourceUrl,
+    ...(row.pinOnly ? { pinOnly: true } : {}),
+    ...(row.uncensored ? { uncensored: true } : {}),
     ...(row.aliases.length > 0 ? { aliases: [...row.aliases] } : {}),
     ...(row.vendorListInputPerMTok !== undefined
       ? { vendorListInputPerMTok: row.vendorListInputPerMTok }
@@ -539,6 +626,7 @@ export function findCatalogRow(modelId: string, route?: CatalogRoute): SourcedMo
   const nousEntry = Object.entries(NOUS_GENERATED_PRICING).find(([k]) => k.toLowerCase() === norm)
   if (nousEntry) {
     const [id, row] = nousEntry
+    const defZdr = defaultZdrForRoute('nous', id)
     return {
       id,
       canonicalModel: `nous:${id}`,
@@ -554,6 +642,9 @@ export function findCatalogRow(modelId: string, route?: CatalogRoute): SourcedMo
       capabilities: [...row.capabilities],
       source_url: row.source_url,
       checked_at: row.checked_at,
+      price_version: CATALOG_PRICE_VERSION,
+      zdr_status: defZdr.status,
+      zdr_source_url: defZdr.sourceUrl,
     }
   }
   return undefined
@@ -616,6 +707,7 @@ export function hardwareFitForLadderModel(slug: string): HardwareFit {
 
 function localEntries(): CatalogEntry[] {
   const ladder = ladderForHardware({ totalRamGb: 256, chip: 'catalog', platform: 'darwin' })
+  const defZdr = defaultZdrForRoute('ollama')
   return ladder.models.map((m) => ({
     slug: m.model,
     aliases: [],
@@ -630,6 +722,11 @@ function localEntries(): CatalogEntry[] {
     reasoning: false,
     source_url: LOCAL_LADDER_SOURCE_URL,
     checked_at: CURATED_CATALOG_CHECKED_AT,
+    price_version: CATALOG_PRICE_VERSION,
+    zdr_status: defZdr.status,
+    zdr_source_url: defZdr.sourceUrl,
+    pinOnly: false,
+    uncensored: false,
     hardwareFit: hardwareFitForLadderModel(m.model),
     localAvailable: true,
   }))
@@ -637,6 +734,7 @@ function localEntries(): CatalogEntry[] {
 
 function cloudEntries(): CatalogEntry[] {
   const curatedIds = new Set(SOURCED_CLOUD_MODELS.map((r) => r.id))
+  const nousZdr = defaultZdrForRoute('nous')
   const nousRows: CatalogEntry[] = Object.entries(NOUS_GENERATED_PRICING)
     .filter(([slug]) => !curatedIds.has(slug))
     .map(([slug, row]) => ({
@@ -653,33 +751,46 @@ function cloudEntries(): CatalogEntry[] {
       reasoning: row.capabilities.includes('reasoning'),
       source_url: row.source_url,
       checked_at: row.checked_at,
+      price_version: CATALOG_PRICE_VERSION,
+      zdr_status: nousZdr.status,
+      zdr_source_url: nousZdr.sourceUrl,
+      pinOnly: false,
+      uncensored: false,
       hardwareFit: 'cloud-only' as const,
       localAvailable: false,
     }))
 
-  const curatedRows: CatalogEntry[] = SOURCED_CLOUD_MODELS.map((row) => ({
-    slug: row.id,
-    aliases: [...row.aliases],
-    provider: row.route,
-    route: row.route,
-    inputPerMTok: row.inputCostPerMTok,
-    outputPerMTok: row.outputCostPerMTok,
-    cacheReadPerMTok: row.cacheReadCostPerMTok,
-    ...(row.vendorListInputPerMTok !== undefined
-      ? { vendorListInputPerMTok: row.vendorListInputPerMTok }
-      : {}),
-    ...(row.vendorListOutputPerMTok !== undefined
-      ? { vendorListOutputPerMTok: row.vendorListOutputPerMTok }
-      : {}),
-    context: row.contextWindow,
-    tier: row.tier,
-    tools: row.tools,
-    reasoning: row.reasoning,
-    source_url: row.source_url,
-    checked_at: row.checked_at,
-    hardwareFit: 'cloud-only' as const,
-    localAvailable: false,
-  }))
+  const curatedRows: CatalogEntry[] = SOURCED_CLOUD_MODELS.map((row) => {
+    const defZdr = defaultZdrForRoute(row.route, row.id)
+    return {
+      slug: row.id,
+      aliases: [...row.aliases],
+      provider: row.route,
+      route: row.route,
+      inputPerMTok: row.inputCostPerMTok,
+      outputPerMTok: row.outputCostPerMTok,
+      cacheReadPerMTok: row.cacheReadCostPerMTok,
+      ...(row.vendorListInputPerMTok !== undefined
+        ? { vendorListInputPerMTok: row.vendorListInputPerMTok }
+        : {}),
+      ...(row.vendorListOutputPerMTok !== undefined
+        ? { vendorListOutputPerMTok: row.vendorListOutputPerMTok }
+        : {}),
+      context: row.contextWindow,
+      tier: row.tier,
+      tools: row.tools,
+      reasoning: row.reasoning,
+      source_url: row.source_url,
+      checked_at: row.checked_at,
+      price_version: row.price_version ?? CATALOG_PRICE_VERSION,
+      zdr_status: row.zdr_status ?? defZdr.status,
+      zdr_source_url: row.zdr_source_url ?? defZdr.sourceUrl,
+      pinOnly: Boolean(row.pinOnly),
+      uncensored: Boolean(row.uncensored),
+      hardwareFit: 'cloud-only' as const,
+      localAvailable: false,
+    }
+  })
 
   return [...curatedRows, ...nousRows]
 }
