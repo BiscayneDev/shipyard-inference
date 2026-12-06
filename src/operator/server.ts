@@ -184,15 +184,11 @@ export function createOperatorConsole(opts: OperatorConsoleOptions): Hono {
     if (catalogCache && Date.now() - catalogCache.at < 30_000) {
       return c.json(catalogCache.body)
     }
-    const visibleCatalog =
-      process.env.LYBER_ENABLED === '1'
-        ? CATALOG
-        : CATALOG.filter((entry) => entry.route !== 'lyber')
     const body = {
       at: Date.now(),
       priceVersion: CATALOG_PRICE_VERSION,
       priceVersionHistory: CATALOG_PRICE_VERSION_HISTORY,
-      models: visibleCatalog,
+      models: CATALOG,
     }
     catalogCache = { at: Date.now(), body }
     return c.json(body)
