@@ -199,7 +199,7 @@ export function defaultZdrForRoute(
     case 'nous':
       return { status: 'provider_default', sourceUrl: NOUS_PRIVACY_URL }
     case 'openrouter':
-      return { status: 'provider_default', sourceUrl: OPENROUTER_PRIVACY_URL }
+      return { status: 'not_qualified', sourceUrl: OPENROUTER_PRIVACY_URL }
     case 'lyber':
       return { status: 'qualified', sourceUrl: LYBER_ZDR_URL }
   }
