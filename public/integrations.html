@@ -30,7 +30,7 @@ pre{margin:0;padding:14px 20px 18px;border-top:1px solid var(--line);overflow:au
 .conf .r span:last-child{word-break:break-all}
 .box{border:1px solid var(--line);border-radius:14px;padding:20px 24px;margin-top:44px;background:rgba(10,18,38,.45)}
 .box h3{font:600 20px var(--serif);margin:0 0 6px}.box p{color:var(--muted);margin:0 0 6px;font-size:15px}
-a{color:var(--term)}footer{border-top:1px solid var(--line);margin-top:50px;padding-top:20px;color:var(--muted);font-size:13px}
+a{color:var(--term)}.cl{display:none}body.closed .cl{display:block}body.closed .ss{display:none!important}footer{border-top:1px solid var(--line);margin-top:50px;padding-top:20px;color:var(--muted);font-size:13px}
 </style></head><body><div class="wrap">
 <header class="tnav"><a class="brand" href="/">shipyard · inference</a><nav class="lnk"><a href="/">home</a><a href="/pricing">pricing</a><a class="here" href="/integrations">integrations</a><a href="/docs">docs</a><a href="/manifesto">manifesto</a></nav></header>
 <h1>Connect your agent to <em>Shipyard.</em></h1>
@@ -112,7 +112,9 @@ llm = ChatOpenAI(
     api_key=os.environ[&quot;SHIPYARD_API_KEY&quot;],
     model=&quot;auto&quot;,
 )</pre></details></div></div>
-<div class="box" id="no-key"><h3>Need a key?</h3><p>Keys are issued by hand for now. There is no sign-up. You can open an issue on <a href="https://github.com/BiscayneDev/shipyard-inference/issues" rel="noopener">GitHub</a>, or run the gateway yourself with your own provider keys: see the <a href="https://github.com/BiscayneDev/shipyard-inference#readme" rel="noopener">readme</a>.</p></div>
+<div class="box" id="no-key"><h3>Need a key?</h3>
+<p class="ss">Create one at <a href="/keys">/keys</a>. One click, no sign-up: the key is your login. Use it as the API key in any setup above.</p>
+<p class="cl">Self-serve keys on <a href="/keys">/keys</a> are paused for now. If you have a Solana wallet you can mint a key by signing a message: the steps are in <a href="/connect.md">connect.md</a>. Otherwise keys are issued by hand. Or run the gateway yourself with your own provider keys, see the <a href="https://github.com/BiscayneDev/shipyard-inference#readme" rel="noopener">readme</a>.</p></div>
 <div class="box"><h3>Don't see your tool?</h3><p>Any client with a base URL field uses the same three values. The <a href="/docs/quickstart">quickstart</a> has a curl example, and <a href="/v1/models">/v1/models</a> lists what the gateway serves.</p><p>The gateway speaks chat completions and the Anthropic messages format. It does not serve the Responses API or embeddings, so tools that need those won't work yet.</p></div>
 <footer>shipyard · inference · Fair winds and a following sea.</footer>
 </div></body></html>

@@ -1705,7 +1705,7 @@ app.get('/', (c) => c.html(LANDING_HTML))
 app.get('/manifesto', (c) => c.html(MANIFESTO_HTML))
 // Sign-in page at `/login`, and its two JSON endpoints (config, allowlist check).
 app.get('/login', (c) => c.html(LOGIN_HTML))
-app.get('/integrations', (c) => c.html(INTEGRATIONS_HTML))
+app.get('/integrations', (c) => c.html(closedPage(INTEGRATIONS_HTML, SELF_SERVE_KEYS)))
 app.route('/', siteAuth)
 
 const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#050a18"/><path d="M7 23L25 7v16H7z" fill="#6b9ce0"/></svg>`
