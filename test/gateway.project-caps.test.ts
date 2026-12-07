@@ -164,3 +164,30 @@ test('SupabaseProjectSpendStore reads the day row and increments via RPC', async
   assert.match(calls[1]!.url, /\/rest\/v1\/rpc\/shipyard_spend_add$/)
   assert.deepEqual(JSON.parse(String(calls[1]!.init!.body)), { p_project_id: 'p', p_window_start: '2026-09-24', p_amount: 0.5 })
 })
+
+test('default cap applies only to self-serve (ss_) projects and explicit caps win', async () => {
+  const keyStore = new MemoryApiKeyStore()
+  const store = new MemoryProjectSpendStore()
+  const app = createGatewayApp({
+    candidates: [candidate('c', usageProvider(), [model('m')])],
+    keyStore,
+    projectCaps: { caps: { 'ss_special': 100 }, store, defaultCap: { prefix: 'ss_', capUsd: 3 } },
+  })
+  const chat = (key: string) =>
+    app.request('/v1/chat/completions', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'm', messages: [{ role: 'user', content: 'hi' }] }),
+    })
+  const ss = (await keyStore.issue({ projectId: 'ss_u1' }, Date.now())).key
+  const legacy = (await keyStore.issue({ projectId: 'dinghy' }, Date.now())).key
+  const special = (await keyStore.issue({ projectId: 'ss_special' }, Date.now())).key
+  // $2 per call: allowed at $0 and $2 spent (cap $3), blocked once at $4.
+  assert.equal((await chat(ss)).status, 200)
+  assert.equal((await chat(ss)).status, 200)
+  const blocked = await chat(ss)
+  assert.equal(blocked.status, 402)
+  assert.equal(((await blocked.json()) as any).error.capUsd, 3)
+  for (let i = 0; i < 4; i++) assert.equal((await chat(legacy)).status, 200)
+  for (let i = 0; i < 4; i++) assert.equal((await chat(special)).status, 200)
+})

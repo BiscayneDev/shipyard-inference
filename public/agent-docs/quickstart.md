@@ -2,7 +2,7 @@
 
 Base URL: `https://shipyard-inference.vercel.app/v1`. Key: an existing Shipyard API key. That is the whole switch. Then use `model: "auto"` to let the gateway pick the cheapest capable model.
 
-Self-serve key creation is **closed** (`/connect` and `POST /api/keys` refuse new keys); existing keys keep working. To get a key, ask the operator for an owner-issued one (`POST /api/owner/keys`, see `/owner/keys`) or mint one with your Solana wallet key signature (`GET /v1/keys/wallet/challenge` → sign → `POST /v1/keys/wallet`; `501` when disabled). No key and no browser? An unauthenticated call returns an x402 `upto` USDC-on-Solana challenge — follow `/agents.md`.
+Self-serve key creation is **open**: get a key at `/keys` or `POST /api/keys`; each new key starts with a $5/day spend cap. If the operator closes it, new keys get `403`; existing keys keep working. Other ways to get a key: an owner-issued one (`POST /api/owner/keys`, see `/owner/keys`) or mint one with your Solana wallet key signature (`GET /v1/keys/wallet/challenge` → sign → `POST /v1/keys/wallet`; `501` when disabled). No key and no browser? An unauthenticated call returns an x402 `upto` USDC-on-Solana challenge — follow `/agents.md`.
 
 ## OpenAI SDK (TypeScript)
 

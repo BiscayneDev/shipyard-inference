@@ -18,7 +18,7 @@ Anthropic, OpenAI, OpenRouter, Nous/Hermes, and local models behind one OpenAI-c
 
 ## Connect
 
-Change one URL and one key. `base_url = "https://shipyard-inference.vercel.app/v1"`, `api_key = <your existing key>`, `model: "auto"`. Self-serve key creation is currently closed and `/portal/` is 503; existing keys work, and wallet-signed or operator-issued keys are the available paths. Agents should read `/agents.md` for the full x402 funding procedure.
+Change one URL and one key. `base_url = "https://shipyard-inference.vercel.app/v1"`, `api_key = <your existing key>`, `model: "auto"`. Get a key at `/keys` (self-serve, $5/day spend cap by default); `/portal/` is 503. Wallet-signed and operator-issued keys are also available. Agents should read `/agents.md` for the full x402 funding procedure.
 
 ## Pricing
 

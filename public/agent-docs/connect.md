@@ -7,7 +7,7 @@ Base URL: `https://shipyard-inference.vercel.app/v1`. See `/docs/quickstart.md` 
 ## Current state — read first
 
 - `/portal/` returns **503** (chat portal paused for a security update). Do not poll it.
-- Self-serve key creation is **closed**: `/connect` and `POST /api/keys` refuse new keys. Existing keys keep working. Ask the operator for an owner-issued key (`POST /api/owner/keys`, see `/owner/keys`) or mint one with a wallet signature (`GET /v1/keys/wallet/challenge` → sign → `POST /v1/keys/wallet`; `501` when disabled). No browser is required for the wallet path.
+- Self-serve key creation is **open**: `POST /api/keys` (or `/keys`, `/connect`) mints a key in its own project with a default $5/day spend cap. If the operator closes it, new keys get `403`. Otherwise ask the operator for an owner-issued key (`POST /api/owner/keys`, see `/owner/keys`) or mint one with a wallet signature (`GET /v1/keys/wallet/challenge` → sign → `POST /v1/keys/wallet`; `501` when disabled). No browser is required for the wallet path.
 - Keyless calls are supported: an unauthenticated inference request returns a 402 x402 `upto` challenge you can settle with a Solana signer. Full procedure: `/agents.md`.
 
 ## Two paths
