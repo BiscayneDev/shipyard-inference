@@ -16,6 +16,7 @@ const state = {
   window: '1h',
   source: '',
   dim: 'model',
+  spendPaused: false,
   meta: { marginPct: 15, treasuryConfigured: false, sources: [] },
 }
 
@@ -294,6 +295,35 @@ function renderAppliance(a) {
     pulls + env
 }
 
+// ---------- pause-all spending kill switch (owner-only, A.4) ----------
+function renderPause() {
+  const b = $('pause-spend')
+  if (!b) return
+  b.textContent = state.spendPaused ? 'Spending PAUSED — resume' : 'Pause all spending'
+  b.style.color = state.spendPaused ? 'var(--bad)' : ''
+}
+async function syncPause() {
+  try {
+    const s = await api('/spend/pause')
+    state.spendPaused = Boolean(s.paused)
+    renderPause()
+  } catch {}
+}
+async function togglePause() {
+  const next = !state.spendPaused
+  try {
+    const res = await fetch('/api/spend/pause', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + state.token },
+      body: JSON.stringify({ paused: next }),
+    })
+    if (res.status === 401) return lock('Token rejected.')
+    const s = await res.json()
+    state.spendPaused = Boolean(s.paused)
+    renderPause()
+  } catch {}
+}
+
 // ---------- refresh loop ----------
 let refreshing = false
 let applianceAt = 0
@@ -347,6 +377,10 @@ async function refresh() {
 $('gate-form').addEventListener('submit', (e) => { e.preventDefault(); const t = $('token').value.trim(); if (t) unlock(t) })
 $('lock').addEventListener('click', () => lock())
 $('source').addEventListener('change', (e) => { state.source = e.target.value; refresh() })
+$('pause-spend').addEventListener('click', togglePause)
+// Track the live pause state with the same cadence as the rest of the dashboard.
+const _refresh = refresh
+refresh = async () => { syncPause(); return _refresh() }
 
 setInterval(refresh, 5000)
 

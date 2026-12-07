@@ -31,6 +31,12 @@ export type {
   UsageTotals,
   UsageModelTotals,
 } from './usage.js'
+export { buildUsageRollup, usageSurfaceLabel } from './usage-rollup.js'
+export type {
+  UsageRollupEvent,
+  UsageSurfaceRow,
+  UsageRollup,
+} from './usage-rollup.js'
 export { isCapable } from './capabilities.js'
 export { inferTier } from './auto-tier.js'
 export type { AutoTierThresholds } from './auto-tier.js'
@@ -47,7 +53,13 @@ export { SupabaseDecisionFeedback, SUPABASE_DECISION_FEEDBACK_SCHEMA } from './s
 export type { SupabaseDecisionFeedbackOptions } from './supabase-decision-feedback.js'
 export { estimateInputTokens } from './estimate.js'
 export { estimateCostUsd, DEFAULT_OUTPUT_CAP_TOKENS } from './strategy.js'
-export { NoCapableModelError, isRetryable } from './errors.js'
+export {
+  NoCapableModelError,
+  PinnedModelSubstitutedError,
+  assertPinnedModelNotSubstituted,
+  isContentPolicyBlocked,
+  isRetryable,
+} from './errors.js'
 export { ProviderHealthTracker } from './health.js'
 export type { ProviderHealthOptions } from './health.js'
 export { backoffDelayMs, retryAfterMs, nextRetryDelayMs } from './retry.js'

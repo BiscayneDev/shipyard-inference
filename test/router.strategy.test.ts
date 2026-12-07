@@ -67,27 +67,27 @@ test('failover respects the requested order, ignoring cost', () => {
 })
 
 test('failover includes metadata-less candidates with the request model', () => {
-  const usepod = candidate('usepod', staticProvider('u')) // no models metadata
+  const wallet = candidate('wallet', staticProvider('u')) // no models metadata
   const decisions = failover().select({
     params: chatParams({ model: 'claude-sonnet-4-5' }),
-    candidates: [usepod],
+    candidates: [wallet],
     attempt: 0,
     previousErrors: [],
   })
 
   assert.equal(decisions.length, 1)
-  assert.equal(decisions[0]?.candidate.id, 'usepod')
+  assert.equal(decisions[0]?.candidate.id, 'wallet')
   assert.equal(decisions[0]?.model, 'claude-sonnet-4-5')
 })
 
 test('composite concatenates and de-duplicates by candidate+model', () => {
   const cheap = candidate('cheap', staticProvider('c'), [model('cm', { outputCostPerMTok: 1 })])
-  const usepod = candidate('usepod', staticProvider('u'))
+  const wallet = candidate('wallet', staticProvider('u'))
 
-  const strategy = composite(costOptimized(), failover(['usepod']))
+  const strategy = composite(costOptimized(), failover(['wallet']))
   const decisions = strategy.select({
     params: chatParams(),
-    candidates: [cheap, usepod],
+    candidates: [cheap, wallet],
     attempt: 0,
     previousErrors: [],
   })
@@ -95,7 +95,7 @@ test('composite concatenates and de-duplicates by candidate+model', () => {
   const ids = decisions.map((d) => `${d.candidate.id}:${d.model}`)
   assert.deepEqual(new Set(ids).size, ids.length, 'no duplicates')
   assert.ok(ids.some((i) => i.startsWith('cheap')))
-  assert.ok(ids.some((i) => i.startsWith('usepod')))
+  assert.ok(ids.some((i) => i.startsWith('wallet')))
 })
 
 test('resolveModelMetadata flags unknown models as unpriced with Infinity cost', () => {

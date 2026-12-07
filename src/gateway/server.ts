@@ -60,13 +60,40 @@ import {
 import type { UptoVerified, UptoSettlement } from './x402-upto.js'
 import { handleChannelClose } from './channel-close.js'
 import { classifyOutcome } from '../router/outcome.js'
+import {
+  isRequestLookupOperator,
+  RequestRecordRing,
+  toLookupResponse,
+} from './requests.js'
+import { CATALOG_PRICE_VERSION } from '../catalog/models.js'
 import { isCapable } from '../router/capabilities.js'
+import { resolveModelMetadata } from '../router/pricing.js'
+import { estimateCostUsd } from '../router/strategy.js'
+import {
+  RATE_WINDOW_MS,
+  evaluateRateCap,
+  evaluateSpendPause,
+  keyScopeViolationBody,
+  pinHintsPreservingKeyScope,
+} from './billable-gates.js'
+export { RATE_WINDOW_MS } from './billable-gates.js'
 import type { RoutingHints } from '../types.js'
 import {
   anchorFromRoute,
   anchorToHints,
   type ConversationAnchorStore,
 } from './anchor.js'
+import {
+  MemorySessionPinStore,
+  resolveSessionId,
+  sessionScopeKey,
+  sessionStateToHints,
+  type ModelChangeReason,
+  type SessionPinStore,
+  type SessionState,
+} from './session-pin.js'
+import { TIER_RANK, type ModelTier } from '../router/candidates.js'
+import { estimateInputTokens as estimateChatInputTokens } from '../router/estimate.js'
 
 /** The request's x402 payment credential: `PAYMENT-SIGNATURE` (x402 v2) or
  *  `X-PAYMENT` (v1, the `exact` scheme's createPayingFetch). */
@@ -94,16 +121,138 @@ function explicitModelHints(
   for (const candidate of config.candidates) {
     for (const declared of candidate.models ?? []) {
       if (declared.model.toLowerCase() === requested) {
-        return isCapable(declared, undefined, params)
-          ? { pin: { provider: candidate.id, model: declared.model } }
-          : undefined
+        const pinHint: RoutingHints = { pin: { provider: candidate.id, model: declared.model } }
+        return isCapable(declared, pinHint, params) ? pinHint : undefined
       }
     }
   }
   return undefined
 }
 
+/**
+ * Estimated billable cost of an incoming request from its requested model's
+ * declared pricing (the same input-token heuristic and default output cap the
+ * router's cost ranking uses). Returns null when the cost can't be estimated:
+ * `auto` routing, an unknown model, or an unpriced model.
+ *
+ * FAIL-OPEN CONTRACT (rate cap only): callers must treat null as "cannot
+ * refuse" on the rate cap — an estimate failure never becomes a refusal, and
+ * an estimate of $0 never refuses either (a $0 bill is never blocked).
+ * The PAUSE gate uses the other half of the contract (see billable-gates.ts):
+ * it fails CLOSED, blocking null estimates.
+ */
+export function estimateBillableCostUsd(config: GatewayConfig, body: OpenAIChatRequest): number | null {
+  try {
+    const requested = body?.model?.trim().toLowerCase()
+    if (!requested || requested === 'auto' || requested === 'shipyard-auto') return null
+    return estimateBillableCostForParams(config, requested, openAIRequestToChatParams(body))
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Params-based core of {@link estimateBillableCostUsd} — the Anthropic
+ * surface estimates from its OWN request conversion
+ * (`anthropicRequestToChatParams`), both surfaces share this ONE
+ * implementation so the surfaces' estimates cannot drift.
+ */
+export function estimateBillableCostForParams(
+  config: GatewayConfig,
+  requested: string | undefined,
+  params: LLMChatParams,
+): number | null {
+  try {
+    const model = requested?.trim().toLowerCase()
+    if (!model || model === 'auto' || model === 'shipyard-auto') return null
+    for (const candidate of config.candidates) {
+      for (const declared of candidate.models ?? []) {
+        if (declared.model.toLowerCase() !== model) continue
+        const { meta, priced } = resolveModelMetadata(model, declared, config.pricingOverrides)
+        if (!priced || !meta) return null
+        if (!Number.isFinite(meta.inputCostPerMTok) || !Number.isFinite(meta.outputCostPerMTok)) return null
+        return estimateCostUsd(meta, params)
+      }
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
 const TIERS = new Set(['economy', 'standard', 'frontier'])
+
+/**
+ * The given account's key scope as routing hints ({@link RoutingHints.keyScope}),
+ * or undefined when the key is unrestricted (no mint-time allow-lists). Lists
+ * are already lowercase-normalized at mint; passed through verbatim.
+ */
+export function keyScopeHintsOf(
+  account: Pick<Account, 'allowedProviders' | 'allowedModels'> | undefined,
+): { providers?: string[]; models?: string[] } | undefined {
+  if (!account?.allowedProviders?.length && !account?.allowedModels?.length) return undefined
+  return {
+    ...(account.allowedProviders?.length ? { providers: account.allowedProviders } : {}),
+    ...(account.allowedModels?.length ? { models: account.allowedModels } : {}),
+  }
+}
+
+/**
+ * Key-scope pre-flight: an explicitly requested model served by a candidate
+ * OUTSIDE the key's allowed scope — or a scope that matches NOTHING this
+ * deployment declares — must be refused BEFORE any upstream attempt
+ * (outcome rejected_pre_flight, cost 0; never a failover, never a 402).
+ * Returns the refusal detail, or undefined when the request may proceed.
+ *
+ * `auto` requests are NOT refused here unless the scope matches nothing at
+ * all: selection runs inside the scope via the router's keyScope filter, and
+ * an empty intersection there throws NoCapableModel (the ordinary contract).
+ */
+export function keyScopeViolation(
+  config: GatewayConfig,
+  account: Account | undefined,
+  body: { model?: string },
+): { allowedProviders?: string[]; allowedModels?: string[] } | undefined {
+  const scope = keyScopeHintsOf(account)
+  if (!scope) return undefined
+  const allowedById = new Set(
+    (scope.providers ?? []).map((p) => p.trim().toLowerCase()),
+  )
+  const allowedModel = new Set((scope.models ?? []).map((m) => m.trim().toLowerCase()))
+
+  const requested = body?.model?.trim().toLowerCase()
+  if (requested && requested !== 'auto' && requested !== 'shipyard-auto') {
+    if (allowedModel.size > 0 && !allowedModel.has(requested)) return { ...(scope.providers?.length ? { allowedProviders: scope.providers } : {}), allowedModels: scope.models }
+    if (allowedById.size > 0) {
+      const owner = config.candidates.find((c) =>
+        (c.models ?? []).some((m) => m.model.trim().toLowerCase() === requested),
+      )
+      if (owner && !allowedById.has(owner.id.trim().toLowerCase())) {
+        return { allowedProviders: scope.providers, ...(scope.models?.length ? { allowedModels: scope.models } : {}) }
+      }
+    }
+    // A pinned model that's in scope can't produce an empty scoped pool.
+    return undefined
+  }
+
+  // Auto request: refuse only when the scope matches NOTHING the deployment
+  // declares (the router would otherwise throw a generic NoCapableModel with
+  // no hint of WHY). A partial overlap proceeds — selection stays in scope.
+  const anyCandidate = config.candidates.some((c) => {
+    const providerOk = allowedById.size === 0 || allowedById.has(c.id.trim().toLowerCase())
+    const modelOk =
+      allowedModel.size === 0 ||
+      (c.models ?? []).some((m) => allowedModel.has(m.model.trim().toLowerCase()))
+    return providerOk && modelOk
+  })
+  if (!anyCandidate) {
+    return {
+      ...(scope.providers?.length ? { allowedProviders: scope.providers } : {}),
+      ...(scope.models?.length ? { allowedModels: scope.models } : {}),
+    }
+  }
+  return undefined
+}
 
 /**
  * Client routing preferences for `auto` requests: `shipyard.providers`
@@ -112,12 +261,25 @@ const TIERS = new Set(['economy', 'standard', 'frontier'])
  */
 export function clientRoutingHints(prefs: unknown): RoutingHints | undefined {
   if (!prefs || typeof prefs !== 'object') return undefined
-  const p = prefs as { providers?: unknown; min_tier?: unknown; max_tier?: unknown; attempt_timeout_ms?: unknown; no_fallback?: unknown }
+  const p = prefs as {
+    providers?: unknown
+    exclude_families?: unknown
+    min_tier?: unknown
+    max_tier?: unknown
+    attempt_timeout_ms?: unknown
+    no_fallback?: unknown
+  }
   const hints: RoutingHints = {}
   if (p.no_fallback === true) hints.noFallback = true
   if (Array.isArray(p.providers)) {
     const providers = p.providers.filter((x): x is string => typeof x === 'string' && x.trim() !== '').map((x) => x.trim())
     if (providers.length) hints.providers = providers
+  }
+  if (Array.isArray(p.exclude_families)) {
+    const families = p.exclude_families
+      .filter((x): x is string => typeof x === 'string' && x.trim() !== '')
+      .map((x) => x.trim().toLowerCase())
+    if (families.length) hints.excludeFamilies = families
   }
   if (typeof p.attempt_timeout_ms === 'number' && Number.isFinite(p.attempt_timeout_ms) && p.attempt_timeout_ms >= 1000 && p.attempt_timeout_ms <= 60000) hints.attemptTimeoutMs = Math.floor(p.attempt_timeout_ms)
   if (typeof p.min_tier === 'string' && TIERS.has(p.min_tier)) hints.minTier = p.min_tier as RoutingHints['minTier']
@@ -162,7 +324,7 @@ async function anchorPreference(
 /** Record a successful route into the anchor (model continuity + top-up resume). */
 async function recordAnchor(
   store: ConversationAnchorStore | undefined,
-  account: { userId?: string } | undefined,
+  account: Account | undefined,
   ctx: RequestContext,
 ): Promise<void> {
   if (!store || !account?.userId || !ctx.provider) return
@@ -172,6 +334,89 @@ async function recordAnchor(
     tier: ctx.routing?.tier as 'economy' | 'standard' | 'frontier' | undefined,
   })
   if (anchor) await store.set(account.userId, anchor).catch(() => {})
+}
+
+function classifyModelChangeReason(
+  prev: SessionState | undefined,
+  ctx: RequestContext,
+  keyScope?: { providers?: string[]; models?: string[] },
+): ModelChangeReason | undefined {
+  if (!prev || !ctx.provider || !ctx.model) return undefined
+  if (prev.provider === ctx.provider && prev.model === ctx.model) return undefined
+  if (ctx.failover) return 'failover'
+  if (
+    keyScope &&
+    ((keyScope.providers && !keyScope.providers.includes(prev.provider)) ||
+      (keyScope.models && !keyScope.models.includes(prev.model)))
+  ) {
+    return 'scope_restricted'
+  }
+  const currentTier = ctx.routing?.tier as ModelTier | undefined
+  if (currentTier && TIER_RANK[currentTier] > TIER_RANK[prev.tier]) {
+    return 'tier_escalation'
+  }
+  return 'capability_required'
+}
+
+async function applySessionHints(
+  store: SessionPinStore | undefined,
+  owner: string,
+  sessionId: string | undefined,
+  params: LLMChatParams,
+): Promise<SessionState | undefined> {
+  if (!store || !sessionId || params.routingHints?.pin) return undefined
+  const prev = await store.get(sessionScopeKey(owner, sessionId)).catch(() => undefined)
+  const hints = sessionStateToHints(prev, sessionId)
+  params.routingHints = {
+    ...params.routingHints,
+    ...(hints.prefer ? { prefer: hints.prefer } : {}),
+    session: hints.session,
+  }
+  return prev
+}
+
+async function recordSessionState(
+  store: SessionPinStore | undefined,
+  owner: string,
+  sessionId: string | undefined,
+  prev: SessionState | undefined,
+  params: LLMChatParams,
+  ctx: RequestContext,
+  usage?: { inputTokens: number; outputTokens: number; cacheReadTokens?: number; cacheWriteTokens?: number },
+): Promise<{
+  id: string
+  pinned: boolean
+  changedReason?: ModelChangeReason
+  previousModel?: string
+  previousProvider?: string
+} | undefined> {
+  if (!store || !sessionId || !ctx.provider || !ctx.model) return undefined
+  const changedReason = classifyModelChangeReason(prev, ctx, params.routingHints?.keyScope)
+  const resolvedTier: ModelTier =
+    (ctx.routing?.tier as ModelTier | undefined) ?? prev?.tier ?? 'economy'
+  const effectiveTier: ModelTier =
+    prev && TIER_RANK[prev.tier] > TIER_RANK[resolvedTier] ? prev.tier : resolvedTier
+  const estPrompt = estimateChatInputTokens(params)
+  const promptTotal = usage
+    ? usage.inputTokens + (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0)
+    : estPrompt
+  const outTok = usage?.outputTokens ?? 0
+  await store
+    .set(sessionScopeKey(owner, sessionId), {
+      sessionId,
+      provider: ctx.provider,
+      model: ctx.model,
+      tier: effectiveTier,
+      cachedTokens: promptTotal + outTok,
+      updatedAt: Date.now(),
+    })
+    .catch(() => {})
+  return {
+    id: sessionId,
+    pinned: prev !== undefined && !changedReason,
+    ...(changedReason ? { changedReason } : {}),
+    ...(changedReason && prev ? { previousModel: prev.model, previousProvider: prev.provider } : {}),
+  }
 }
 
 /**
@@ -186,13 +431,29 @@ export async function buildRoutingParams(
   account: Account | undefined,
 ): Promise<LLMChatParams> {
   const params = openAIRequestToChatParams(body)
+  // KEY SCOPE (A.3) rides routing hints BEFORE explicit hints are considered:
+  // the router filters the selection pool inside the scope, and a pinned
+  // model outside the scope is refused upstream of routing (the caller checks
+  // keyScopeViolation first). "Wire explicitModelHints AFTER scope filtering."
+  const keyScope = keyScopeHintsOf(account)
+  if (keyScope) params.routingHints = { ...params.routingHints, keyScope }
+  // The enum-validated Dinghy task class (taskHeaderHints drops unknown
+  // values) — used for routing steering AND recorded as `requestClass` on the
+  // completion event so usage rollups surface a real label, never raw input.
+  const task = taskHeaderHints(header)
+  const taskClass = task?.taskClass
   // An explicitly named catalog model is honored exactly; `auto` (or unset)
-  // routes by strategy with the auto-tier quality floor.
+  // routes by strategy with the auto-tier quality floor. The pin MERGES over
+  // the existing hints while PRESERVING keyScope (pinHintsPreservingKeyScope):
+  // the pre-flight keyScopeViolation refusal is the first line of defense for
+  // out-of-scope pins; keeping keyScope in the hints keeps the router's scope
+  // filter armed as defense-in-depth even if that refusal ever misses.
   const explicitHints = explicitModelHints(config, body.model, params)
-  if (explicitHints) params.routingHints = explicitHints
+  if (explicitHints) {
+    params.routingHints = pinHintsPreservingKeyScope(params.routingHints, explicitHints)
+  }
   else {
     const prefs = clientRoutingHints(body.shipyard)
-    const task = taskHeaderHints(header)
     // Body prefs win over header hints (explicit beats inferred).
     if (prefs || task) params.routingHints = { ...params.routingHints, ...task, ...prefs }
     // Conversation anchor: prefer the candidate that served this account's
@@ -216,6 +477,14 @@ export async function buildRoutingParams(
       apiKeyId: account.userId,
       apiKeyLabel: account.label,
     }
+  }
+  // Usage attribution: the validated task class rides in metadata so the
+  // router stamps it on `request_completed` (`requestClass`) — the hub's
+  // per-surface rollup then buckets real traffic as research/chat/… instead
+  // of 'unknown'. Set independently of account presence: anonymous traffic
+  // rolls up too (its scoping key is simply absent).
+  if (taskClass) {
+    params.metadata = { ...(params.metadata ?? {}), requestClass: taskClass }
   }
   return params
 }
@@ -254,7 +523,7 @@ async function authOrPayment(
     const url = requestUrl ?? resource
     const challenge = () =>
       buildUptoChallenge(x402, url, ceiling).then((ch) =>
-        Response.json(ch.body, {
+        Response.json({ ...ch.body, ...paymentRequiredBody() }, {
           status: 402,
           headers: { 'payment-required': ch.paymentRequiredHeader, 'x-402-challenge': 'solana-usdc-upto' },
         }),
@@ -276,7 +545,7 @@ async function authOrPayment(
     } catch (err) {
       const message = err instanceof Error && err.message ? err.message : JSON.stringify(String(err))
       const ch = await buildUptoChallenge(x402, url, ceiling)
-      return Response.json({ ...ch.body, error: message }, {
+      return Response.json({ ...ch.body, ...paymentRequiredBody(message) }, {
         status: 402,
         headers: { 'payment-required': ch.paymentRequiredHeader, 'x-402-error': message },
       })
@@ -284,7 +553,7 @@ async function authOrPayment(
   }
 
   if (!paymentHeader) {
-    return Response.json(buildChallenge(config.x402, resource), {
+    return Response.json({ ...buildChallenge(config.x402, resource), ...paymentRequiredBody() }, {
       status: 402,
       headers: { 'x-402-challenge': 'solana-usdc' },
     })
@@ -292,10 +561,13 @@ async function authOrPayment(
   const result = await verifyX402Payment(config.x402, paymentHeader)
   if (!result.ok) {
     const challenge = buildChallenge(config.x402, resource)
-    return Response.json({ ...challenge, error: result.error }, {
-      status: 402,
-      headers: { 'x-402-error': String(result.error) },
-    })
+    return Response.json(
+      { ...challenge, ...paymentRequiredBody(String(result.error)) },
+      {
+        status: 402,
+        headers: { 'x-402-error': String(result.error) },
+      },
+    )
   }
   config.onX402Payment?.({
     payer: result.payer,
@@ -355,7 +627,12 @@ interface RequestContext {
   id?: string
   model?: string
   provider?: string
+  /** Cost the request billied per provider metadata (actualCostUsd). */
   costUsd?: number
+  /** Catalog price version governing billing for this request. */
+  priceVersion?: string
+  /** Tokens reported by the upstream on `request_completed`. */
+  usage?: { inputTokens: number; outputTokens: number }
   /** How many provider candidates were attempted (route_selected attempts + 1). */
   attempted?: number
   /** The upstream stream finished normally (done event / request_completed). */
@@ -396,6 +673,8 @@ function capture(ctx: RequestContext, event: RouterEvent): void {
     ctx.completed = true
     if (event.model) ctx.model = event.model
     ctx.costUsd = event.actualCostUsd
+    if (event.priceVersion) ctx.priceVersion = event.priceVersion
+    if (event.usage) ctx.usage = event.usage
     if (event.billed !== undefined) ctx.billed = event.billed
   } else if (event.type === 'failover') {
     // Record the receipt; the `to` rung is filled in by the next
@@ -439,6 +718,54 @@ function classifyFailoverReason(error: unknown): string {
 
 function requestId(): string {
   return `chatcmpl-${randomBytes(12).toString('hex')}`
+}
+
+/**
+ * The identity a retained request record belongs to — the lookup route's
+ * ownership key. A per-user account owns via its `userId`; a static bearer
+ * via the raw token, so one static key can never read another's records.
+ */
+function recordOwner(auth: AuthResult, authHeader: string | undefined): string {
+  if (auth.account) return `acct:${auth.account.userId}`
+  const token = bearerToken(authHeader)
+  return token ? `key:${token}` : 'anon'
+}
+
+/**
+ * Retain a completed request's metadata on the lookup ring (B.1). The
+ * parameters are exactly the ZDR allow-list — prompt/completion content has
+ * no path into this function, and the record shape can't grow a content
+ * field without crossing `test/request-lookup.test.ts`'s needle assertion.
+ */
+function recordRequest(
+  ring: RequestRecordRing,
+  auth: AuthResult,
+  authHeader: string | undefined,
+  id: string,
+  ctx: RequestContext,
+  fields: {
+    outcome: string
+    tokens?: { inputTokens: number; outputTokens: number }
+    ttftMs?: number | null
+    durationMs?: number
+  },
+): void {
+  ring.add({
+    id,
+    owner: recordOwner(auth, authHeader),
+    createdAt: Date.now(),
+    ...(ctx.model ? { model: ctx.model } : {}),
+    ...(ctx.provider ? { provider: ctx.provider } : {}),
+    ...(ctx.routing?.tier ? { tier: ctx.routing.tier } : {}),
+    ...(fields.tokens ? { tokens: fields.tokens } : {}),
+    ...(ctx.costUsd !== undefined ? { costUsd: ctx.costUsd } : {}),
+    priceVersion: ctx.priceVersion ?? CATALOG_PRICE_VERSION,
+    // False only on a BYO (own-key) rung — mirrors the trailer's `billed:false`.
+    billed: ctx.billed !== false,
+    outcome: fields.outcome,
+    ttftMs: fields.ttftMs,
+    durationMs: fields.durationMs,
+  })
 }
 
 /**
@@ -530,14 +857,41 @@ function keepAlive(p: Promise<unknown>): void {
     })
 }
 
+/** Machine-readable `error.code` aliases for the OpenAI-style `error.type`. */
+const ERROR_CODES: Record<string, string> = {
+  authentication_error: 'invalid_key',
+  rate_limit_error: 'rate_limited',
+  invalid_request_error: 'invalid_request',
+  not_supported: 'not_supported',
+}
+
 function errorJson(
   c: Context,
   status: number,
   message: string,
   type: string,
+  code?: string,
 ): Response {
-  const body: OpenAIErrorBody = { error: { message, type, code: null, param: null } }
+  // Keep `error` (shape and `type`) for compatibility; `code` is additive and
+  // gives agents a stable discriminator. Callers may override the mapping.
+  const body: OpenAIErrorBody = {
+    error: { message, type, code: code ?? ERROR_CODES[type] ?? 'gateway_error', param: null },
+  }
   return c.json(body, status as 400)
+}
+
+/** Stable discriminator attached to every x402 402 body (legacy `error` kept). */
+function paymentRequiredBody(detail?: string): Record<string, unknown> {
+  return {
+    code: 'payment_required',
+    error: {
+      message: detail ?? 'Payment required. Settle the x402 USDC challenge or supply an API key.',
+      type: 'payment_required',
+      code: 'payment_required',
+      param: null,
+      ...(detail ? { detail } : {}),
+    },
+  }
 }
 
 /**
@@ -595,6 +949,13 @@ export function createGatewayApp(config: GatewayConfig): Hono {
   })
 
   const exposeCost = config.exposeCostHeaders !== false
+  const sessionPinStore: SessionPinStore | undefined =
+    config.sessionPinStore === false
+      ? undefined
+      : (config.sessionPinStore ?? new MemorySessionPinStore())
+  // Bounded in-memory lookup ring (B.1): metadata-only records for
+  // `GET /v1/requests/:id`; ~5k entries / 24h by default, ZDR on content.
+  const requestRing = new RequestRecordRing(config.requestLookup)
   const routeLimiter = new RoutePreviewLimiter(config.routePreviewPerMinute ?? DEFAULT_ROUTE_PREVIEW_PER_MINUTE)
   const app = new Hono()
 
@@ -769,9 +1130,10 @@ export function createGatewayApp(config: GatewayConfig): Hono {
   }
 
   app.get('/v1/models', async (c) => {
-    if (!(await resolveAuth(config, c.req.header('authorization'))).ok) {
-      return errorJson(c, 401, 'Invalid API key', 'authentication_error')
-    }
+    // Public capability preflight: SDKs and IDEs probe this route before they
+    // have a key. Read-only — it advertises candidates, never routes or bills.
+    // No other /v1 route is opened by this.
+    c.header('x-shipyard-price-version', CATALOG_PRICE_VERSION)
     // Read-only capability preflight: old deployments lack this header.
     if (config.decisions?.provider.decideOnce) {
       c.header('x-shipyard-decision-attempt-limit', '1')
@@ -784,14 +1146,16 @@ export function createGatewayApp(config: GatewayConfig): Hono {
         object: 'model',
         created: 0,
         owned_by: m.ownedBy ?? 'shipyard',
+        ...(m.x_shipyard ? { x_shipyard: m.x_shipyard } : {}),
       })),
     })
   })
 
   app.post('/v1/chat/completions', async (c) => {
+    const authHeader = c.req.header('authorization')
     const auth = await authOrPayment(
       config,
-      c.req.header('authorization'),
+      authHeader,
       paymentHeaderOf(c),
       '/v1/chat/completions',
       c.req.url,
@@ -801,6 +1165,40 @@ export function createGatewayApp(config: GatewayConfig): Hono {
       return errorJson(c, 401, 'Invalid API key', 'authentication_error')
     }
     const upto = auth.upto
+
+    // Body is parsed EARLY (A.4): the operator pause gate needs the parsed
+    // body to tell billable from free traffic, and the pause must run BEFORE
+    // the spend checks below.
+    let body: OpenAIChatRequest
+    try {
+      body = (await c.req.json()) as OpenAIChatRequest
+    } catch {
+      return errorJson(c, 400, 'Invalid JSON body', 'invalid_request_error')
+    }
+    const bounded = body?.shipyard?.no_fallback === true
+    if (body?.shipyard?.no_fallback !== undefined && typeof body.shipyard.no_fallback !== 'boolean') return errorJson(c, 400, 'no_fallback must be boolean', 'invalid_request_error')
+    if (bounded && (body.stream || (typeof config.autoTier !== 'function' || !(config.autoTier as { supportsNoFallback?: boolean }).supportsNoFallback) || (config.guardrails && !config.guardrails.provider.decideOnce))) return errorJson(c, 400, 'Bounded non-streaming chat is unsupported by this configuration', 'invalid_request_error')
+    if (bounded) c.header('x-shipyard-chat-attempt-limit', '3')
+    if (!body || !Array.isArray(body.messages)) {
+      return errorJson(c, 400, '`messages` is required', 'invalid_request_error')
+    }
+
+    // Operator pause-all (A.4): runs AFTER auth (unauthenticated callers get
+    // 401, never the pause body) and BEFORE every spend check (a paused
+    // gateway refuses regardless of ceilings).
+    // DECISION — asymmetric fail-modes (A.4 spec review): the rate cap below
+    // fails OPEN on unestimateable traffic because a throttle is only a
+    // guardrail (a false block is worse). The PAUSE is the kill switch and
+    // fails CLOSED: only an estimate of exactly $0 (priced-free, e.g. an
+    // Ollama-only ladder) passes — a null estimate (`auto`, unknown /
+    // unpriced) would route to PRICED candidates and record real spend,
+    // exactly the traffic the switch exists to stop, so it BLOCKS with the
+    // paused body.
+    // Outcome semantics: rejected_pre_flight — zero attempts, cost $0.
+    const pause = evaluateSpendPause(estimateBillableCostUsd(config, body))
+    if (pause.blocked) {
+      return c.json({ error: pause.body }, 503)
+    }
 
     // Per-project daily cap (keyed requests whose project has a cap).
     const capProjectId = auth.account?.projectId
@@ -838,10 +1236,44 @@ export function createGatewayApp(config: GatewayConfig): Hono {
               message:
                 'Project spend ceiling exceeded. Top up to continue — blocked until the window resets.',
               type: 'spend_ceiling_exceeded',
-              code: null,
+              code: 'key_ceiling_reached',
               param: null,
               cap: 'project',
               spentUsd: config.spend.tracker.projectSpent?.(projectId, projectCap) ?? 0,
+              ...(config.spend.topUpUrl ? { topUpUrl: config.spend.topUpUrl } : {}),
+            },
+          },
+          402,
+        )
+      }
+      // Per-key windowed budget: blocks only once the key's recorded spend
+      // inside the rolling window crosses `spend.key.ceilingUsd`. Body carries
+      // spent/limit/resetsAt so portals can render "$15.20 / $18.00".
+      const keyWindowCap = config.spend.key
+      if (
+        keyWindowCap &&
+        config.spend.tracker.checkKeyWindow?.(spendKey, keyWindowCap, estimate) === 'block'
+      ) {
+        const info: { spent: number; resetsAt?: number } =
+          config.spend.tracker.keyWindowInfo?.(spendKey, keyWindowCap) ?? { spent: 0 }
+        return c.json(
+          {
+            error: {
+              message:
+                'Spend ceiling exceeded for this key within the current window. Top up to continue — blocked until the window resets.',
+              type: 'spend_ceiling_exceeded',
+              code: 'key_ceiling_reached',
+              param: null,
+              cap: 'key',
+              // Discriminator: the cumulative per-key 402 below also says
+              // cap:'key' — this flag tells consumers the body is WINDOWED.
+              windowed: true,
+              // A tracker without keyWindowInfo has no window bucket to read:
+              // report 0 honestly rather than its CUMULATIVE spend, and omit
+              // resetsAt rather than fabricate one it cannot know.
+              spent: info.spent,
+              limit: keyWindowCap.ceilingUsd,
+              ...(info.resetsAt !== undefined ? { resetsAt: info.resetsAt } : {}),
               ...(config.spend.topUpUrl ? { topUpUrl: config.spend.topUpUrl } : {}),
             },
           },
@@ -854,7 +1286,7 @@ export function createGatewayApp(config: GatewayConfig): Hono {
             error: {
               message: 'Spend ceiling exceeded for this key. Reset the breaker or top up to continue.',
               type: 'spend_ceiling_exceeded',
-              code: null,
+              code: 'key_ceiling_reached',
               param: null,
               cap: 'key',
               spentUsd: config.spend.tracker.spent(spendKey),
@@ -888,24 +1320,46 @@ export function createGatewayApp(config: GatewayConfig): Hono {
       // never debited from the shared balance.
       if (ctx.billed === false) return
       config.spend.tracker.record(spendKey, costUsd)
+      // Per-key windowed budget: the same cost accrues inside the rolling
+      // window bucket (drives spent/resetsAt in the 402 body).
+      const keyWindowCap = config.spend.key
+      if (keyWindowCap) {
+        config.spend.tracker.recordKeyWindow?.(spendKey, keyWindowCap, costUsd)
+      }
+      // Per-minute rate ceiling: the same cost rides the trailing-60s window.
+      const rateWindowCap = config.spend.ratePerMinute
+      if (rateWindowCap) {
+        config.spend.tracker.recordRate?.(spendKey, { ceilingUsd: rateWindowCap.ceilingUsd, windowMs: RATE_WINDOW_MS }, costUsd)
+      }
       const projectCap = config.spend.project
       if (projectCap) {
         config.spend.tracker.recordProject?.(projectCap.id ?? 'default', projectCap, costUsd)
       }
     }
 
-    let body: OpenAIChatRequest
-    try {
-      body = (await c.req.json()) as OpenAIChatRequest
-    } catch {
-      return errorJson(c, 400, 'Invalid JSON body', 'invalid_request_error')
+    // Per-minute rate ceiling: the incoming request's ESTIMATED cost against
+    // the key's trailing-60s recorded spend. Runs after the cheap
+    // estimate-free spend checks (those block the already-drained paths) and
+    // needs the parsed body — the estimate comes from the requested model's
+    // declared pricing. Decided by the SHARED gate helper
+    // (billable-gates.evaluateRateCap), consumed identically by both chat
+    // surfaces.
+    if (config.spend && spendKey) {
+      const estimate = estimateBillableCostUsd(config, body)
+      const rate = evaluateRateCap(config, spendKey, estimate)
+      if (rate.blocked) {
+        return c.json({ error: rate.body }, 402)
+      }
     }
-    const bounded = body?.shipyard?.no_fallback === true
-    if (body?.shipyard?.no_fallback !== undefined && typeof body.shipyard.no_fallback !== 'boolean') return errorJson(c, 400, 'no_fallback must be boolean', 'invalid_request_error')
-    if (bounded && (body.stream || (typeof config.autoTier !== 'function' || !(config.autoTier as { supportsNoFallback?: boolean }).supportsNoFallback) || (config.guardrails && !config.guardrails.provider.decideOnce))) return errorJson(c, 400, 'Bounded non-streaming chat is unsupported by this configuration', 'invalid_request_error')
-    if (bounded) c.header('x-shipyard-chat-attempt-limit', '3')
-    if (!body || !Array.isArray(body.messages)) {
-      return errorJson(c, 400, '`messages` is required', 'invalid_request_error')
+
+    // Key-scoped restrictions (A.3): a pinned model served by an out-of-scope
+    // candidate — or a scope matching nothing this deployment declares — is
+    // refused BEFORE any upstream attempt: outcome rejected_pre_flight, cost
+    // $0, never a failover, never a spend-cap 402. `auto` requests proceed
+    // with the router filtering the selection pool inside the scope.
+    const scopeViolation = keyScopeViolation(config, auth.account, body)
+    if (scopeViolation) {
+      return c.json({ error: keyScopeViolationBody(scopeViolation) }, 403)
     }
 
     // Balance drawdown pre-flight: a wallet-bound key must hold a positive
@@ -920,6 +1374,9 @@ export function createGatewayApp(config: GatewayConfig): Hono {
     }
 
     const params = await buildRoutingParams(config, body, (n) => c.req.header(n), auth.account)
+    const sessionOwner = recordOwner(auth, authHeader)
+    const sessionId = resolveSessionId(c.req.header('x-shipyard-session'), body.shipyard)
+    const prevSession = await applySessionHints(sessionPinStore, sessionOwner, sessionId, params)
     const id = requestId()
     const ctx: RequestContext = { id }
 
@@ -948,6 +1405,16 @@ export function createGatewayApp(config: GatewayConfig): Hono {
         // stream waits forever and the response never terminates.
         c.req.raw.signal.addEventListener('abort', () => controller.abort(), { once: true })
 
+        // D.2 timings: ttftMs is request-start → first content flush (the
+        // first provider event that produces a chunk for the client — a
+        // `done`-only stream, e.g. an empty completion or a pre-token abort,
+        // never flushed content and reports ttftMs: null). durationMs spans
+        // request-start → end-of-stream. Both ride the x_shipyard trailer
+        // ("valid OpenAI chunk shape", x_shipyard as a sibling key) and the
+        // retained lookup record.
+        const streamStartedAt = Date.now()
+        let firstFlushAt: number | undefined
+
         const { stream: tstream, finish } = wrapTender(
           auth.account?.userId,
           id,
@@ -969,12 +1436,21 @@ export function createGatewayApp(config: GatewayConfig): Hono {
                 if (usage) meterUsage = usage
               }
               if (config.guardrails && event.type === 'text_delta') guardText += event.text
+              if (event.type !== 'done' && firstFlushAt === undefined) firstFlushAt = Date.now()
               for (const chunk of encoder.forEvent(event)) {
                 await stream.writeSSE({ data: JSON.stringify(chunk) })
               }
             }
           })
           await finish(ctx)
+          // Terminal outcome — computed once so the trailer and the retained
+          // lookup record classify identically (docs/billing-outcomes.md).
+          const settledOutcome = classifyOutcome({
+            attempted: ctx.attempted ?? (ctx.provider ? 1 : 0),
+            tokensEmitted,
+            clientAborted: controller.signal.aborted,
+            completed: ctx.completed,
+          })
           if (config.guardrails && guardText) {
             evaluateGuardrails(config, id, params, guardText, ctx.model)
           }
@@ -987,6 +1463,15 @@ export function createGatewayApp(config: GatewayConfig): Hono {
             )
             uptoPayment = await settleUptoSafe(config, upto, charge)
           }
+          const sessionReceipt = await recordSessionState(
+            sessionPinStore,
+            sessionOwner,
+            sessionId,
+            prevSession,
+            params,
+            ctx,
+            ctx.usage,
+          )
           if (exposeCost && (ctx.model || ctx.costUsd !== undefined)) {
             // Cost telemetry rides on a VALID chunk shape (empty choices — the
             // same shape OpenAI uses for usage-only chunks). A bare
@@ -1004,16 +1489,18 @@ export function createGatewayApp(config: GatewayConfig): Hono {
                   model: ctx.model,
                   provider: ctx.provider,
                   costUsd: ctx.costUsd,
+                  priceVersion: ctx.priceVersion ?? CATALOG_PRICE_VERSION,
                   // False when served on the caller's own upstream key.
                   billed: ctx.billed === false ? false : true,
                   // Classified terminal outcome (docs/billing-outcomes.md):
                   // drives billing and error-rate accounting downstream.
-                  outcome: classifyOutcome({
-                    attempted: ctx.attempted ?? (ctx.provider ? 1 : 0),
-                    tokensEmitted,
-                    clientAborted: controller.signal.aborted,
-                    completed: ctx.completed,
-                  }),
+                  // Computed once above — the lookup record reuses this value.
+                  outcome: settledOutcome,
+                  // D.2 timings: ms from request-start to the first content
+                  // flush (null when nothing was flushed before the stream
+                  // ended), and request-start → end-of-stream.
+                  ttftMs: firstFlushAt !== undefined ? firstFlushAt - streamStartedAt : null,
+                  durationMs: Date.now() - streamStartedAt,
                   ...(ctx.failover
                     ? {
                         failover: {
@@ -1028,6 +1515,7 @@ export function createGatewayApp(config: GatewayConfig): Hono {
                         routing: ctx.routing,
                       }
                     : {}),
+                  ...(sessionReceipt ? { session: sessionReceipt } : {}),
                   ...(uptoPayment
                     ? {
                         payment: {
@@ -1040,6 +1528,18 @@ export function createGatewayApp(config: GatewayConfig): Hono {
               }),
             })
           }
+          // End-of-stream settle point: the receipt is built and router
+          // events have fired — retain the request's metadata on the lookup
+          // ring. Metadata only; prompt/completion content never reaches this
+          // call (ZDR, asserted by test/request-lookup.test.ts's needle).
+          recordRequest(requestRing, auth, authHeader, id, ctx, {
+            outcome: settledOutcome,
+            // Tokens come from the router's `request_completed` (captured into
+            // ctx) — the authoritative usage the billing paths already use.
+            ...(ctx.usage ? { tokens: ctx.usage } : {}),
+            ttftMs: firstFlushAt !== undefined ? firstFlushAt - streamStartedAt : null,
+            durationMs: Date.now() - streamStartedAt,
+          })
           await stream.writeSSE({ data: '[DONE]' })
           // Awaited settle: spend + one ledger row before the stream terminates. Failure throws into the stream catch.
           await connectionSettle(config.connectionBudget, connHold, id, ctx.costUsd, ctx.billed, { model: ctx.model, provider: ctx.provider })
@@ -1054,11 +1554,15 @@ export function createGatewayApp(config: GatewayConfig): Hono {
     }
 
     try {
+      // D.2: non-stream responses have no flush point — ttftMs is null
+      // (nothing streamed), durationMs spans the model call.
+      const nonStreamStartedAt = Date.now()
       const res = await als.run(ctx, () => router.chat(params, { signal: c.req.raw.signal }))
       if (exposeCost) {
         if (ctx.model) c.header('x-shipyard-model', ctx.model)
         if (ctx.provider) c.header('x-shipyard-provider', ctx.provider)
         if (ctx.costUsd !== undefined) c.header('x-shipyard-cost-usd', String(ctx.costUsd))
+        c.header('x-shipyard-price-version', ctx.priceVersion ?? CATALOG_PRICE_VERSION)
         if (ctx.routing) {
           c.header('x-shipyard-tier', ctx.routing.tier)
           c.header('x-shipyard-tier-source', ctx.routing.source)
@@ -1087,12 +1591,85 @@ export function createGatewayApp(config: GatewayConfig): Hono {
       }
       await recordSpend(ctx.costUsd)
       await recordAnchor(config.conversationAnchor, auth.account, ctx)
-      return c.json(llmResponseToOpenAICompletion(res, body.model, id))
+      const sessionReceipt = await recordSessionState(
+        sessionPinStore,
+        sessionOwner,
+        sessionId,
+        prevSession,
+        params,
+        ctx,
+        res.usage,
+      )
+      if (exposeCost && sessionReceipt) {
+        c.header('x-shipyard-session', sessionReceipt.id)
+        if (sessionReceipt.changedReason) {
+          c.header('x-shipyard-model-change-reason', sessionReceipt.changedReason)
+        }
+      }
+      // End-of-stream settle point (non-streaming): retain the request's
+      // metadata on the lookup ring — ZDR, metadata only.
+      recordRequest(requestRing, auth, authHeader, id, ctx, {
+        outcome: classifyOutcome({
+          attempted: ctx.attempted ?? (ctx.provider ? 1 : 0),
+          tokensEmitted: true,
+          completed: true,
+        }),
+        ...(res.usage ? { tokens: res.usage } : {}),
+        ttftMs: null,
+        durationMs: Date.now() - nonStreamStartedAt,
+      })
+      const completionBody = llmResponseToOpenAICompletion(res, body.model, id)
+      const wantsReceipt =
+        exposeCost &&
+        Boolean(
+          (body.shipyard as { include_receipt?: boolean } | undefined)?.include_receipt,
+        )
+      return c.json(
+        sessionReceipt || wantsReceipt
+          ? {
+              ...completionBody,
+              x_shipyard: {
+                ...(ctx.model ? { model: ctx.model } : {}),
+                ...(ctx.provider ? { provider: ctx.provider } : {}),
+                ...(ctx.costUsd !== undefined ? { costUsd: ctx.costUsd } : {}),
+                priceVersion: ctx.priceVersion ?? CATALOG_PRICE_VERSION,
+                ...(sessionReceipt ? { session: sessionReceipt } : {}),
+              },
+            }
+          : completionBody,
+      )
     } catch (err) {
       await connectionRelease(config.connectionBudget, connHold)
       const { status, body: errBody } = toOpenAIError(err)
       return c.json(errBody, status as 400)
     }
+  })
+
+  // Request-ID lookup (B.1): a bearer key sees only ITS OWN retained records;
+  // an operator token (spend-pause.ts wiring pattern) may look up any. An
+  // unknown id, an expired/evicted one (bounded ring), or another key's
+  // request all answer 404 — never a 500, never evidence of other tenants.
+  app.get('/v1/requests/:id', async (c) => {
+    const authHeader = c.req.header('authorization')
+    const auth = await resolveAuth(config, authHeader)
+    // An operator token authenticates by itself (spend-pause.ts pattern) —
+    // it is not a key-store principal, so the key check passes it through.
+    if (!auth.ok && !isRequestLookupOperator(authHeader)) {
+      return errorJson(c, 401, 'Invalid API key', 'authentication_error')
+    }
+    const record = requestRing.lookup(c.req.param('id'))
+    if (
+      !record ||
+      (record.owner !== recordOwner(auth, authHeader) && !isRequestLookupOperator(authHeader))
+    ) {
+      return errorJson(
+        c,
+        404,
+        'Request not found (records are retained on a bounded in-memory ring for 24 hours).',
+        'not_found_error',
+      )
+    }
+    return c.json(toLookupResponse(record))
   })
 
   // Route preview: the model, tier, and dollar estimate Jev + the router would
@@ -1122,6 +1699,9 @@ export function createGatewayApp(config: GatewayConfig): Hono {
       return errorJson(c, 400, '`model` must be a string', 'invalid_request_error')
     }
     const params = await buildRoutingParams(config, body, (n) => c.req.header(n), auth.account)
+    const routeSessionOwner = recordOwner(auth, authHeader)
+    const routeSessionId = resolveSessionId(c.req.header('x-shipyard-session'), body.shipyard)
+    await applySessionHints(sessionPinStore, routeSessionOwner, routeSessionId, params)
     let preview: Awaited<ReturnType<Router['preview']>>
     try {
       preview = await router.preview(params)
@@ -1181,11 +1761,6 @@ export function createGatewayApp(config: GatewayConfig): Hono {
     if (auth instanceof Response) return auth
     if (!auth.ok) return c.json(anthropicAuthError, 401)
     const upto = auth.upto
-    const capProjectId = auth.account?.projectId
-    const overCap = await overProjectCap(config.projectCaps, capProjectId)
-    if (overCap && config.projectCaps) {
-      return c.json({ type: 'error' as const, error: projectCapErrorBody(config.projectCaps, overCap) }, 402)
-    }
 
     let body: AnthropicChatRequest
     try {
@@ -1197,10 +1772,58 @@ export function createGatewayApp(config: GatewayConfig): Hono {
       return c.json({ type: 'error' as const, error: { type: 'invalid_request_error', message: '`messages` is required' } }, 400)
     }
 
+    // Body is parsed EARLY (A.4) so the shared billable gates can run in the
+    // SAME order as /v1/chat/completions — this is a full billable path
+    // (authOrPayment → router.chat → recordProjectSpend) and previously ran
+    // with NO pause gate, NO keyScope pre-flight and NO rate cap.
     const params = anthropicRequestToChatParams(body)
-    // Honor an explicitly named catalog model (mirrors /v1/chat/completions).
+    const estimate = estimateBillableCostForParams(config, body.model, params)
+
+    // Operator pause-all (A.4) — shared gate (billable-gates), AFTER auth
+    // (401s above, never the pause body) and BEFORE every spend check.
+    // FAIL-CLOSED on unestimateable traffic: only a resolved $0 estimate
+    // passes; null (auto / unknown / unpriced) blocks (see the DECISION
+    // comment on the OpenAI surface / module doc).
+    const pause = evaluateSpendPause(estimate)
+    if (pause.blocked) {
+      return c.json({ type: 'error' as const, error: pause.body }, 503)
+    }
+
+    // Per-project daily cap (keyed requests whose project has a cap).
+    const capProjectId = auth.account?.projectId
+    const overCap = await overProjectCap(config.projectCaps, capProjectId)
+    if (overCap && config.projectCaps) {
+      return c.json({ type: 'error' as const, error: projectCapErrorBody(config.projectCaps, overCap) }, 402)
+    }
+
+    // Per-minute rate ceiling — shared gate (billable-gates.evaluateRateCap);
+    // keeps its spec'd FAIL-OPEN on null estimates (a throttle is only a
+    // guardrail; a $0 bill is never refused).
+    const spendKey = auth.account?.userId ?? bearerToken(anthropicAuth(c))
+    const rate = evaluateRateCap(config, spendKey, estimate)
+    if (rate.blocked) {
+      return c.json({ type: 'error' as const, error: rate.body }, 402)
+    }
+
+    // Key-scoped restrictions (A.3) — same pre-flight as the OpenAI surface:
+    // a pinned out-of-scope model (or a scope matching nothing) is refused
+    // BEFORE any upstream attempt; `auto` proceeds with the router filtering
+    // the selection pool inside the scope.
+    const scopeViolation = keyScopeViolation(config, auth.account, body)
+    if (scopeViolation) {
+      return c.json({ type: 'error' as const, error: keyScopeViolationBody(scopeViolation) }, 403)
+    }
+
+    // Honor an explicitly named catalog model (mirrors /v1/chat/completions),
+    // with keyScope hints wired like buildRoutingParams: the scope rides the
+    // hints BEFORE the pin is considered and SURVIVES the pin (merge, never
+    // clobber — the router's scope filter stays armed).
+    const keyScope = keyScopeHintsOf(auth.account)
+    if (keyScope) params.routingHints = { ...params.routingHints, keyScope }
     const explicitHints = explicitModelHints(config, body.model, params)
-    if (explicitHints) params.routingHints = explicitHints
+    if (explicitHints) {
+      params.routingHints = pinHintsPreservingKeyScope(params.routingHints, explicitHints)
+    }
     else {
       const anchor = await anchorPreference(
         config.conversationAnchor,
@@ -1210,6 +1833,9 @@ export function createGatewayApp(config: GatewayConfig): Hono {
       if (anchor) params.routingHints = { ...params.routingHints, ...anchor }
     }
     if (auth.account?.userId) params.metadata = { ...(params.metadata ?? {}), userId: auth.account.userId }
+    const msgSessionOwner = recordOwner(auth, anthropicAuth(c))
+    const msgSessionId = resolveSessionId(c.req.header('x-shipyard-session'), undefined)
+    const msgPrevSession = await applySessionHints(sessionPinStore, msgSessionOwner, msgSessionId, params)
     const id = `msg_${randomBytes(12).toString('hex')}`
     const ctx: RequestContext = { id }
 
@@ -1270,6 +1896,15 @@ export function createGatewayApp(config: GatewayConfig): Hono {
             await settleUptoSafe(config, upto, charge)
           }
           await recordAnchor(config.conversationAnchor, auth.account, ctx)
+          await recordSessionState(
+            sessionPinStore,
+            msgSessionOwner,
+            msgSessionId,
+            msgPrevSession,
+            params,
+            ctx,
+            ctx.usage,
+          )
         } catch (err) {
           await connectionRelease(config.connectionBudget, connHold)
           await stream.writeSSE({ event: 'error', data: JSON.stringify(toAnthropicError(err).body) })
@@ -1283,6 +1918,7 @@ export function createGatewayApp(config: GatewayConfig): Hono {
         if (ctx.model) c.header('x-shipyard-model', ctx.model)
         if (ctx.provider) c.header('x-shipyard-provider', ctx.provider)
         if (ctx.costUsd !== undefined) c.header('x-shipyard-cost-usd', String(ctx.costUsd))
+        c.header('x-shipyard-price-version', ctx.priceVersion ?? CATALOG_PRICE_VERSION)
         if (ctx.routing) {
           c.header('x-shipyard-tier', ctx.routing.tier)
           c.header('x-shipyard-tier-source', ctx.routing.source)
@@ -1311,6 +1947,21 @@ export function createGatewayApp(config: GatewayConfig): Hono {
       }
       if (ctx.billed !== false) recordProjectSpend(config.projectCaps, capProjectId, ctx.costUsd)
       await recordAnchor(config.conversationAnchor, auth.account, ctx)
+      const msgSessionReceipt = await recordSessionState(
+        sessionPinStore,
+        msgSessionOwner,
+        msgSessionId,
+        msgPrevSession,
+        params,
+        ctx,
+        res.usage,
+      )
+      if (exposeCost && msgSessionReceipt) {
+        c.header('x-shipyard-session', msgSessionReceipt.id)
+        if (msgSessionReceipt.changedReason) {
+          c.header('x-shipyard-model-change-reason', msgSessionReceipt.changedReason)
+        }
+      }
       return c.json(llmResponseToAnthropicMessage(res, body.model, id))
     } catch (err) {
       await connectionRelease(config.connectionBudget, connHold)

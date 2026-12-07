@@ -3,11 +3,12 @@
  *
  * Anonymous key creation (the /keys first-key button, /connect "Generate key",
  * `npx shipyard-inference connect`, and key holders minting more keys) is
- * CLOSED unless SHIPYARD_SELF_SERVE_KEYS=on. Closed means: no new keys without
- * the operator token. Existing keys keep working, and key holders can still
- * list, rename, and revoke their keys.
+ * OPEN by default. Set SHIPYARD_SELF_SERVE_KEYS=off to close it. Closed means:
+ * no new keys without the operator token. Existing keys keep working, and key
+ * holders can still list, rename, and revoke their keys.
  *
- * Reopening later is one env change: SHIPYARD_SELF_SERVE_KEYS=on.
+ * Every self-serve key lands in its own project (`ss_…`) with a default daily
+ * spend cap (SHIPYARD_SELF_SERVE_DAILY_CAP_USD, default $5/day, per UTC day).
  */
 import { checkBearer } from './auth.js'
 
@@ -19,9 +20,26 @@ export const SELF_SERVE_CLOSED_BODY = {
   code: 'self_serve_closed',
 } as const
 
-/** True only when the env explicitly opens self-serve key creation. */
+/** True unless the env explicitly closes self-serve key creation (`off`). */
 export function selfServeKeysOpen(env: Record<string, string | undefined>): boolean {
-  return (env.SHIPYARD_SELF_SERVE_KEYS ?? '').trim().toLowerCase() === 'on'
+  return (env.SHIPYARD_SELF_SERVE_KEYS ?? '').trim().toLowerCase() !== 'off'
+}
+
+/** Project-id prefix marking a project created by a self-serve key. */
+export const SELF_SERVE_PROJECT_PREFIX = 'ss_'
+
+/** Daily USD cap applied to each self-serve project unless overridden by env. */
+export const DEFAULT_SELF_SERVE_DAILY_CAP_USD = 5
+
+/** The self-serve per-project daily cap: env override when a positive number, else the default. */
+export function selfServeDailyCapUsd(env: Record<string, string | undefined>): number {
+  const n = Number(env.SHIPYARD_SELF_SERVE_DAILY_CAP_USD)
+  return Number.isFinite(n) && n > 0 ? n : DEFAULT_SELF_SERVE_DAILY_CAP_USD
+}
+
+/** The project id a self-serve key's project gets, derived from its user id. */
+export function selfServeProjectId(userId: string): string {
+  return `${SELF_SERVE_PROJECT_PREFIX}${userId}`
 }
 
 export interface MintCheckInput {

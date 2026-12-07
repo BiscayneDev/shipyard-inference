@@ -43,6 +43,8 @@ export interface OpenAIChatRequest {
 export interface ShipyardRoutingPrefs {
   /** Non-streaming only: at most one attempt per tier/coding/guardrail stage. */
   no_fallback?: boolean
+  /** Opt-in session id for model affinity + hysteresis + cache-aware ranking. */
+  session?: string
   providers?: string[]
   min_tier?: string
   max_tier?: string

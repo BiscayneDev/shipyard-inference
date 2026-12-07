@@ -5,9 +5,14 @@ import { Hono } from 'hono'
 import type { Context } from 'hono'
 import { cors } from 'hono/cors'
 import { checkBearer } from '../gateway/auth.js'
+import { setSpendPaused, spendPauseState } from '../gateway/spend-pause.js'
 import { MemoryApiKeyStore, type ApiKeyIssueInput, type ApiKeyStore } from '../gateway/keys.js'
 import { probeHardware, ladderForHardware } from '../connect/hardware.js'
-import { CATALOG } from '../catalog/models.js'
+import {
+  CATALOG,
+  CATALOG_PRICE_VERSION,
+  CATALOG_PRICE_VERSION_HISTORY,
+} from '../catalog/models.js'
 import { matchLocalModels } from '../connect/ollama-probe.js'
 import type { TelemetryHub } from './hub.js'
 import type { IngestPayload } from './types.js'
@@ -179,7 +184,12 @@ export function createOperatorConsole(opts: OperatorConsoleOptions): Hono {
     if (catalogCache && Date.now() - catalogCache.at < 30_000) {
       return c.json(catalogCache.body)
     }
-    const body = { at: Date.now(), models: CATALOG }
+    const body = {
+      at: Date.now(),
+      priceVersion: CATALOG_PRICE_VERSION,
+      priceVersionHistory: CATALOG_PRICE_VERSION_HISTORY,
+      models: CATALOG,
+    }
     catalogCache = { at: Date.now(), body }
     return c.json(body)
   })
@@ -210,6 +220,25 @@ export function createOperatorConsole(opts: OperatorConsoleOptions): Hono {
     const revoked = await keyStore.revoke(key)
     if (!revoked) return c.json({ error: 'key not found' }, 404)
     return c.json({ revoked: true })
+  })
+
+  // --- operator pause-all spending kill switch (A.4) -----------------------
+  // Owner-only toggle on the token-gated api router (mirrors the sibling key
+  // routes). The flag lives in the shared operator/gateway state module the
+  // inference gateway reads before its spend checks.
+  api.get('/spend/pause', (c) => c.json({ paused: spendPauseState.paused }))
+  api.post('/spend/pause', async (c) => {
+    let body: { paused?: unknown }
+    try {
+      body = (await c.req.json()) as { paused?: unknown }
+    } catch {
+      return c.json({ error: 'invalid JSON body' }, 400)
+    }
+    if (typeof body?.paused !== 'boolean') {
+      return c.json({ error: '`paused` must be a boolean' }, 400)
+    }
+    setSpendPaused(body.paused)
+    return c.json({ paused: spendPauseState.paused })
   })
 
   app.route('/api', api)

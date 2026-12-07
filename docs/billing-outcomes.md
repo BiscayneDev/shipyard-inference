@@ -23,8 +23,7 @@ The outcome is the shared vocabulary for three downstream decisions:
 - **429 → capacity**: a rate-limited candidate is retried once in place
   (within the retry budget, honoring `Retry-After`) and then fails over to the
   next candidate — a capacity signal, not a hard failure.
-- **Malformed / context-length errors are terminal**: any non-429 4xx is a
-  caller error; the gateway does not mask it with failover.
+- **Malformed / context-length / content-policy errors are terminal**: any non-429 4xx is non-retryable; the gateway does not mask it with failover. Content/safety refusals return `code: "content_policy_blocked"` and never shop across providers (see [`docs/content-policy-blocks.md`](./content-policy-blocks.md)).
 - **Failover only before first token**: the streaming router commits after the
   first content event; `truncated` and `client_abort` are therefore terminal
   outcomes that never trigger candidate retry.

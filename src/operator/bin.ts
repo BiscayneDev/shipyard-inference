@@ -17,7 +17,7 @@ async function main(): Promise<void> {
   const port = Number(process.env.SHIPYARD_OPERATOR_PORT ?? 8799)
   const dataDir = process.env.SHIPYARD_OPERATOR_DATA_DIR ?? './shipyard-operator-data'
   const retentionHours = Number(process.env.SHIPYARD_OPERATOR_RETENTION_HOURS ?? 48)
-  const marginPct = Number(process.env.SHIPYARD_MARGIN_PCT ?? 15)
+  const marginPct = Number(process.env.SHIPYARD_MARGIN_PCT ?? 0)
 
   const network = process.env.SHIPYARD_SETTLE_NETWORK === 'mainnet' ? 'mainnet' : 'devnet'
   const treasuries: TreasuryConfig[] = list('SHIPYARD_TREASURY_WALLET').map((address) => ({

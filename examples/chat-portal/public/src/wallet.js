@@ -5,7 +5,7 @@
 //   npx esbuild examples/chat-portal/public/src/wallet.js \
 //     --bundle --format=iife --outfile=examples/chat-portal/public/wallet-bundle.js
 //
-// The server builds the (unsigned) UsePod-deposit transaction; this signs it with
+// The server builds the (unsigned) deposit transaction; this signs it with
 // the user's own non-custodial wallet in the browser; the server submits it. The
 // private key never leaves the wallet.
 import { Transaction } from '@solana/web3.js'

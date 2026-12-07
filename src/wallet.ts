@@ -30,8 +30,7 @@ export interface WalletInferenceOptions {
   /**
    * A *true* x402-on-Solana inference endpoint to pay per request (e.g. pay.sh
    * skills, RelAI, the x402 bazaar). Must speak x402: respond 402, accept the
-   * on-chain USDC proof, serve. NOTE: UsePod is NOT x402 — it's a prepaid
-   * token-balance proxy; use `createUsePodProvider` + `depositUsdc` for that.
+   * on-chain USDC proof, serve.
    */
   baseURL: string
   /** Solana cluster. Default `mainnet`. */
@@ -76,15 +75,12 @@ export interface WalletInference {
  * MPP session bulk settlement. One call composes signer → Solana payment →
  * paying-fetch → the x402 endpoint → a `costOptimized` Router.
  *
- * For UsePod (a prepaid token-balance proxy, not x402) use `createUsePodProvider`
- * with `registerUsePod` / `depositUsdc` instead.
- *
  * Requires the optional peers `@solana/web3.js` + `@solana/spl-token`.
  *
  * @example
  *   const { router, close } = await createWalletInference({
  *     signer: await payboxSigner({ credentialId: process.env.PAYBOX_WALLET_ID! }),
- *     baseURL: process.env.USEPOD_X402_URL!, // UsePod's current x402 endpoint
+ *     baseURL: process.env.X402_ENDPOINT!,
  *   })
  *   const res = await router.chat({ system, messages, tools })
  *   await close()
@@ -124,7 +120,7 @@ export async function createWalletInference(
       : new OpenAIProvider(providerOptions)
 
   const candidates: ProviderCandidate[] = [
-    { id: 'usepod', provider, models: options.models },
+    { id: 'x402', provider, models: options.models },
     ...(options.extraCandidates ?? []),
   ]
 

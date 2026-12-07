@@ -7,6 +7,7 @@
 import {
   AnthropicProvider,
   createNousProvider,
+  catalogModelsForRoute,
   costOptimized,
 } from 'shipyard-inference'
 
@@ -19,17 +20,12 @@ export default {
     {
       id: 'anthropic',
       provider: new AnthropicProvider({ apiKey: process.env.ANTHROPIC_API_KEY }),
-      models: [
-        { model: 'claude-haiku-4-5', inputCostPerMTok: 0.8, outputCostPerMTok: 4, contextWindow: 200000, tier: 'economy', capabilities: ['tools'] },
-        { model: 'claude-sonnet-4-5', inputCostPerMTok: 3, outputCostPerMTok: 15, contextWindow: 200000, tier: 'standard', capabilities: ['tools'] },
-      ],
+      models: catalogModelsForRoute('anthropic', ['claude-haiku-4-5', 'claude-sonnet-4-5']),
     },
     {
       id: 'nous',
       provider: createNousProvider({ apiKey: process.env.NOUS_API_KEY }),
-      models: [
-        { model: 'Hermes-4-405B', inputCostPerMTok: 0.9, outputCostPerMTok: 0.9, contextWindow: 128000, tier: 'standard', capabilities: ['tools'] },
-      ],
+      models: catalogModelsForRoute('nous', ['openai/gpt-4.1-mini']),
     },
   ],
 }

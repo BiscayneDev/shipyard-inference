@@ -1,6 +1,7 @@
 // Operator command center — central telemetry hub + drop-in reporter.
 export { TelemetryHub } from './hub.js'
 export type { TelemetryHubOptions } from './hub.js'
+export type { UsageRollup, UsageSurfaceRow } from '../router/usage-rollup.js'
 export {
   buildSavingsSnapshot,
   buildSlaSummary,

@@ -147,7 +147,7 @@ function applyInferenceModeUI() {
     prodBtn.disabled = !state.productionAvailable
     prodBtn.title = state.productionAvailable
       ? 'Real wallet-funded inference'
-      : 'Set USEPOD_TOKEN (or a Paybox/x402 backend) to enable production'
+      : 'Configure a Paybox/x402 backend to enable production'
   }
   for (const b of document.querySelectorAll('.infmode-opt')) {
     b.classList.toggle('active', b.dataset.infmode === state.inferenceMode)
@@ -168,11 +168,11 @@ async function setInferenceMode(mode) {
 function setModeBadge(mode) {
   const el = $('mode-badge')
   if (!el || !mode) return
-  const label = { demo: 'demo', usepod: 'usepod', paybox: 'paybox · live' }[mode] ?? mode
+  const label = { demo: 'demo', paybox: 'paybox · live', gateway: 'gateway' }[mode] ?? mode
   const tip = {
     demo: 'Built-in mock model — no real inference is billed.',
-    usepod: 'Wallet-funded inference — prepaid USDC via UsePod, no API key.',
     paybox: 'REAL inference — your funded Paybox wallet pays per-request USDC over x402.',
+    gateway: 'OpenAI-compatible inference backend configured for this portal.',
   }[mode] ?? ''
   el.textContent = label
   el.title = tip
@@ -272,7 +272,7 @@ async function connectWallet(wallet = 'paybox') {
   $('connect-note').classList.remove('error')
 
   // Bring-your-own non-custodial wallet: get the real on-chain address from the
-  // browser wallet, so the server provisions/funds a UsePod token for it.
+  // browser wallet and bind it to this portal session.
   let address
   if (wallet === 'phantom') {
     if (!window.ShipyardWallet?.hasPhantom()) {
@@ -338,20 +338,8 @@ async function topUp(amountUsd) {
   }
   toggle.disabled = true
   try {
-    let r
-    if (state.wallet === 'phantom' && state.usepodToken) {
-      // Real on-chain deposit: server builds → Phantom signs in-browser → server submits.
-      toggle.textContent = 'building…'
-      const built = await postJSON('api/wallet/deposit/build', { sessionId: state.sessionId, amountUsd })
-      if (built.error) return fail(built.error)
-      toggle.textContent = 'approve in Phantom…'
-      const signedTransactionBase64 = await window.ShipyardWallet.signTransactionBase64(built.transactionBase64)
-      toggle.textContent = 'submitting…'
-      r = await postJSON('api/wallet/deposit/submit', { sessionId: state.sessionId, signedTransactionBase64 })
-    } else {
-      toggle.textContent = 'depositing…'
-      r = await postJSON('api/wallet/topup', { sessionId: state.sessionId, amountUsd })
-    }
+    toggle.textContent = 'depositing…'
+    const r = await postJSON('api/wallet/topup', { sessionId: state.sessionId, amountUsd })
     if (r.wallet) applyWallet(r.wallet)
     if (r.error) return fail(r.error)
     $('topup').classList.add('hidden')
@@ -389,14 +377,13 @@ window.addEventListener('portal:open-thread', (e) => {
 
 function applyWallet(w) {
   state.wallet = w.wallet
-  state.usepodToken = w.usepodToken
   $('connect-panel').classList.add('hidden')
   $('wallet-card').classList.remove('hidden')
   $('wallet-label').textContent = WALLET_LABEL[w.wallet] ?? 'Wallet'
   $('addr').textContent = w.address
   $('addr').title = w.address
   // In x402 wallet-pay (upto) mode there is no prepaid balance — keep the
-  // wallet-pay label instead of the (meaningless $0) UsePod balance.
+  // wallet-pay label instead of the prepaid balance widget.
   if (window.__SHIPYARD_UPTO__?.enabled) {
     $('balance').textContent = 'wallet-pay'
     $('balance').classList.add('muted')

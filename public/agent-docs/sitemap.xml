@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://shipyard-inference.vercel.app/</loc></url>
+  <url><loc>https://shipyard-inference.vercel.app/pricing</loc></url>
+  <url><loc>https://shipyard-inference.vercel.app/connect</loc></url>
+  <url><loc>https://shipyard-inference.vercel.app/manifesto</loc></url>
+  <url><loc>https://shipyard-inference.vercel.app/compare</loc></url>
+  <url><loc>https://shipyard-inference.vercel.app/docs</loc></url>
+  <url><loc>https://shipyard-inference.vercel.app/docs/quickstart</loc></url>
+  <url><loc>https://shipyard-inference.vercel.app/playground</loc></url>
+  <url><loc>https://shipyard-inference.vercel.app/advertise</loc></url>
+  <url><loc>https://shipyard-inference.vercel.app/llms.txt</loc></url>
+  <url><loc>https://shipyard-inference.vercel.app/agents.md</loc></url>
+  <url><loc>https://shipyard-inference.vercel.app/agents-snippet.md</loc></url>
+  <url><loc>https://shipyard-inference.vercel.app/SKILL.md</loc></url>
+  <url><loc>https://shipyard-inference.vercel.app/llms-full.txt</loc></url>
+  <url><loc>https://shipyard-inference.vercel.app/pricing.md</loc></url>
+  <url><loc>https://shipyard-inference.vercel.app/connect.md</loc></url>
+  <url><loc>https://shipyard-inference.vercel.app/manifesto.md</loc></url>
+  <url><loc>https://shipyard-inference.vercel.app/compare.md</loc></url>
+  <url><loc>https://shipyard-inference.vercel.app/docs/quickstart.md</loc></url>
+  <url><loc>https://shipyard-inference.vercel.app/openapi.json</loc></url>
+</urlset>

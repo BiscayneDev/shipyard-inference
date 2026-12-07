@@ -14,7 +14,13 @@ import type { CacheStore } from './cache.js'
 import { cacheKey } from './cache.js'
 import { responseToStream } from '../stream.js'
 import type { CompressionTransform } from './compress.js'
-import { NoCapableModelError, isRetryable } from './errors.js'
+import {
+  NoCapableModelError,
+  PinnedModelSubstitutedError,
+  assertPinnedModelNotSubstituted,
+  isRetryable,
+} from './errors.js'
+import { CATALOG_PRICE_VERSION } from '../catalog/models.js'
 import { ProviderHealthTracker } from './health.js'
 import { computeActualCostUsd, computeBaselineCostUsd, resolveModelMetadata } from './pricing.js'
 import type { UsageRecorder } from './usage.js'
@@ -98,6 +104,8 @@ export type RouterEvent =
       latencyMs: number
       /** True when the caller pinned a specific provider/model via `routingHints.pin`. */
       pinned?: boolean
+      /** Catalog price version governing billing for this request. */
+      priceVersion?: string
       /**
        * False when the request was served on a BYO (own-key) candidate — the
        * caller pays the upstream directly, so nothing is debited. Absent
@@ -245,24 +253,31 @@ export class Router implements LLMProvider {
         const startedAt = performance.now()
         try {
           const res = await this.chatAttempt(decision, compressed, opts?.signal)
-          if (this.opts.cache && key) await this.opts.cache.set(compressed, res)
+          if (this.isPinned(compressed)) {
+            assertPinnedModelNotSubstituted(decision.model, res.model, decision.meta?.aliases)
+          }
+          const exactModel = res.model && res.model !== 'stub' && res.model !== 'mock'
+            ? (decision.model ?? res.model)
+            : (decision.model ?? res.model)
+          const stampedRes = exactModel ? { ...res, model: exactModel } : res
+          if (this.opts.cache && key) await this.opts.cache.set(compressed, stampedRes)
           this.opts.health?.recordSuccess(decision.candidate.id)
           this.emit({
             type: 'route_success',
             candidateId: decision.candidate.id,
-            model: decision.model,
+            model: exactModel,
             attempt,
           })
           this.recordCompletion(
-            decision,
-            res.usage,
+            { ...decision, model: exactModel },
+            stampedRes.usage,
             performance.now() - startedAt,
             compressed.metadata?.userId,
             compressed.model,
             this.isPinned(compressed),
             compressed.metadata?.requestClass as string | undefined,
           )
-          return res
+          return stampedRes
         } catch (error) {
           lastError = error
           opts?.signal?.throwIfAborted()
@@ -383,23 +398,36 @@ export class Router implements LLMProvider {
         try {
           for await (const event of this.streamFromDecision(decision, compressed, opts)) {
             if (event.type === 'done') {
-              if (this.opts.cache && key) await this.opts.cache.set(compressed, event.response)
+              if (this.isPinned(compressed)) {
+                assertPinnedModelNotSubstituted(
+                  decision.model,
+                  event.response.model,
+                  decision.meta?.aliases,
+                )
+              }
+              const exactModel = decision.model ?? event.response.model
+              const stampedResponse = exactModel
+                ? { ...event.response, model: exactModel }
+                : event.response
+              if (this.opts.cache && key) await this.opts.cache.set(compressed, stampedResponse)
               this.opts.health?.recordSuccess(decision.candidate.id)
               this.emit({
                 type: 'route_success',
                 candidateId: decision.candidate.id,
-                model: decision.model,
+                model: exactModel,
                 attempt,
               })
               this.recordCompletion(
-                decision,
-                event.response.usage,
+                { ...decision, model: exactModel },
+                stampedResponse.usage,
                 performance.now() - startedAt,
                 compressed.metadata?.userId,
                 compressed.model,
                 this.isPinned(compressed),
                 compressed.metadata?.requestClass as string | undefined,
               )
+              yield { ...event, response: stampedResponse }
+              continue
             } else {
               committed = true
             }
@@ -532,10 +560,41 @@ export class Router implements LLMProvider {
       previousErrors: [],
       pricingOverrides: this.opts.pricingOverrides,
     }), tuned.routingHints?.maxTier)
+    // Key-scoped restriction (A.3): applied to the SELECTED decisions — i.e.
+    // AFTER the health filter has gated the pool the strategy ran on, and
+    // downstream of any hard pin (the gateway refuses out-of-scope pins
+    // before routing ever runs). An empty result refuses (NoCapableModel):
+    // a scope never silently falls back to the full pool.
+    const scoped = this.applyKeyScope(selected, tuned.routingHints?.keyScope)
     return {
-      decisions: byokLive.size ? this.promoteByok(selected, byokLive) : selected,
+      decisions: byokLive.size ? this.promoteByok(scoped, byokLive) : scoped,
       ...(tierEvent ? { tierEvent } : {}),
     }
+  }
+
+  /**
+   * Remove decisions outside a key's allowed provider/model scope. Matching
+   * is case-insensitive; scope lists are lowercase-normalized at mint, but
+   * candidate ids and declared models are lowercased here too so pre-existing
+   * mixed-case metadata still matches.
+   */
+  private applyKeyScope(
+    decisions: RoutingDecision[],
+    scope: { providers?: string[]; models?: string[] } | undefined,
+  ): RoutingDecision[] {
+    if (!scope) return decisions
+    const providers = scope.providers?.length
+      ? new Set(scope.providers.map((p) => p.trim().toLowerCase()))
+      : undefined
+    const models = scope.models?.length
+      ? new Set(scope.models.map((m) => m.trim().toLowerCase()))
+      : undefined
+    if (!providers && !models) return decisions
+    return decisions.filter((d) => {
+      if (providers && !providers.has(d.candidate.id.trim().toLowerCase())) return false
+      if (models && !models.has((d.model ?? '').trim().toLowerCase())) return false
+      return true
+    })
   }
 
   /**
@@ -601,9 +660,19 @@ export class Router implements LLMProvider {
     // fallback after a failure or timeout, never as the first attempt.
     const ceiling = hints0?.maxTier ?? taskClassMaxTier(hints0?.taskClass, d?.confidence)
     if (tier === undefined && !hints0?.minTier && !ceiling) return { params }
+    // Opt-in session hysteresis: never drop below the session's previous tier
+    // (unless an explicit client maxTier forces a lower ceiling), preventing
+    // standard -> economy -> standard thrash on short tool-less turns.
+    const sessionFloor = hints0?.session?.previousTier
+    const effectiveMinTier =
+      hints0?.minTier && sessionFloor
+        ? TIER_RANK[hints0.minTier] >= TIER_RANK[sessionFloor]
+          ? hints0.minTier
+          : sessionFloor
+        : (hints0?.minTier ?? sessionFloor)
     // The emitted tier is the one routing actually uses; `decidedTier` keeps
     // the pre-clamp call.
-    const finalTier = clampTier(tier, hints0?.minTier, ceiling)
+    let finalTier = clampTier(tier, effectiveMinTier, ceiling)
     const event: TierDecidedEvent | undefined = d
       ? {
           type: 'tier_decided',
@@ -620,7 +689,15 @@ export class Router implements LLMProvider {
           ...(d.cached !== undefined ? { cached: d.cached } : {}),
           ...(d.escalated ? { escalated: true } : {}),
         }
-      : undefined
+      : finalTier !== undefined
+        ? {
+            type: 'tier_decided',
+            tier: finalTier,
+            source: 'structural',
+            ...(tier !== undefined ? { structuralTier: tier } : {}),
+            ...(tier !== undefined && finalTier !== tier ? { decidedTier: tier, clamped: true } : {}),
+          }
+        : undefined
     if (finalTier === undefined && !ceiling) return { params, ...(event ? { event } : {}) }
     return {
       params: {
@@ -721,6 +798,8 @@ export class Router implements LLMProvider {
           savedUsd,
         }
 
+    const priceVersion = meta?.priceVersion ?? CATALOG_PRICE_VERSION
+
     this.emit({
       type: 'request_completed',
       candidateId: decision.candidate.id,
@@ -734,6 +813,7 @@ export class Router implements LLMProvider {
       userId,
       latencyMs,
       pinned,
+      priceVersion,
       ...(byok ? { billed: false } : {}),
     })
     this.opts.usageRecorder?.record({

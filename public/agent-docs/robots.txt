@@ -1,0 +1,23 @@
+User-agent: *
+Allow: /llms.txt
+Allow: /agents.md
+Allow: /agents-snippet.md
+Allow: /SKILL.md
+Allow: /llms-full.txt
+Allow: /pricing.md
+Allow: /connect.md
+Allow: /manifesto.md
+Allow: /compare
+Allow: /compare.md
+Allow: /docs
+Allow: /docs/quickstart
+Allow: /docs/quickstart.md
+Allow: /openapi.json
+Allow: /v1/models
+Disallow: /v1/
+Disallow: /api/
+Disallow: /portal/
+Disallow: /dashboard/
+Disallow: /me
+
+Sitemap: https://shipyard-inference.vercel.app/sitemap.xml

@@ -8,6 +8,7 @@ import {
   computeSettlements,
   computeTimeseries,
 } from './aggregate.js'
+import { buildUsageRollup, type UsageRollup } from '../router/usage-rollup.js'
 import { NullTelemetryStore, type TelemetryStore } from './store.js'
 import type {
   BillingView,
@@ -32,7 +33,7 @@ export interface TelemetryHubOptions {
   retentionMs?: number
   /** Hard cap on ring size (newest-wins) as a memory backstop. Default 500k. */
   maxEvents?: number
-  /** Pricing margin used to model revenue (Dock's M2 rule). Default 15(%). */
+  /** Optional operator margin percentage used to model revenue. Default 0(%). */
   marginPct?: number
   /** `Date.now`, injectable for tests. */
   now?: () => number
@@ -190,7 +191,7 @@ export class TelemetryHub {
     this.store = opts.store ?? new NullTelemetryStore()
     this.retentionMs = opts.retentionMs ?? 48 * HOUR
     this.maxEvents = opts.maxEvents ?? 500_000
-    this.marginPct = opts.marginPct ?? 15
+    this.marginPct = opts.marginPct ?? 0
     this.now = opts.now ?? Date.now
   }
 
@@ -301,6 +302,31 @@ export class TelemetryHub {
             ? (e: StoredEvent) => e.source
             : () => undefined
     return computeBreakdown(events, keyOf[dimension], this.marginPct, attributeErrors)
+  }
+
+  /**
+   * Surface usage rollup off the live ring: completed-request events bucketed
+   * by task class (`requestClass`, i.e. what the gateway fills from Dinghy's
+   * `x-dinghy-task-class` header) over the window, plus a delta vs the
+   * equal-length previous window. The ring spans both windows wherever it's
+   * retained longer than 2×window (caller scope: per-user at /api/me/usage).
+   */
+  usageRollup(
+    windowMs: number,
+    opts: { source?: string; userId?: string } = {},
+  ): UsageRollup {
+    const now = this.now()
+    // Deliberate half-open (start, end] window — the LOWER bound is exclusive
+    // so chained windows never double-count an event sitting exactly on the
+    // seam (hub.windowed below is inclusive; that's for single-window reads).
+    const events = this.ring.filter(
+      (e) =>
+        e.kind === 'request' &&
+        e.at > now - 2 * windowMs &&
+        e.at <= now &&
+        (opts.source === undefined || e.source === opts.source),
+    )
+    return buildUsageRollup(events, { windowMs, at: now, userId: opts.userId })
   }
 
   errors(windowMs: number, source?: string): ErrorRow[] {

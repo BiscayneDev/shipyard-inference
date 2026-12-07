@@ -88,7 +88,7 @@ export async function handleTopup(
         const ch = await buildUptoChallenge(priced(opts.x402, amountUsd), '/v1/topup', ceilingAtomic(amountUsd))
         return {
           status: 402,
-          body: { ...ch.body, amountUsd, note: 'keyless discovery — open a payment channel via POST /v1/keys/wallet, then pay with that key to credit its balance' },
+          body: { ...ch.body, code: 'payment_required', amountUsd, note: 'keyless discovery — open a payment channel via POST /v1/keys/wallet, then pay with that key to credit its balance' },
           headers: { 'payment-required': ch.paymentRequiredHeader, 'x-402-challenge': 'solana-usdc-upto' },
         }
       }
@@ -97,6 +97,7 @@ export async function handleTopup(
         status: 402,
         body: {
           ...challenge,
+          code: 'payment_required',
           amountUsd,
           note: 'keyless discovery challenge — bind a key via POST /v1/keys/wallet, then pay with that key to credit its balance',
         },
@@ -105,7 +106,7 @@ export async function handleTopup(
     }
     return {
       status: 401,
-      body: { error: 'Invalid API key', code: 'authentication_error' },
+      body: { error: 'Invalid API key', code: 'invalid_key' },
     }
   }
   if (!account.wallet) {

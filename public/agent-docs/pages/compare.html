@@ -1,0 +1,50 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>Compare providers · Shipyard Inference</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/><link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;1,400&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<style>
+:root{--bg:#050a18;--panel:#0a1226;--line:#16223a;--line2:#22345a;--fg:#e8eef6;--muted:#8fa3bd;--dim:#5d7089;--term:#6b9ce0;--green:#86d6a8;--serif:"Playfair Display",Georgia,serif;--mono:"JetBrains Mono",ui-monospace,Menlo,monospace;--sans:"Inter",ui-sans-serif,system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.65 var(--sans);-webkit-font-smoothing:antialiased}
+body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;background:radial-gradient(1000px 560px at 75% -12%,rgba(107,156,224,.10),transparent 62%),radial-gradient(700px 460px at 5% 2%,rgba(107,156,224,.06),transparent 55%)}
+.wrap{max-width:980px;margin:0 auto;padding:0 26px 70px;position:relative;z-index:1}
+.tnav{display:flex;align-items:center;justify-content:space-between;padding:22px 0;border-bottom:1px solid var(--line);margin-bottom:36px;gap:16px;flex-wrap:wrap}
+.tnav .brand{font-family:var(--mono);font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:#cdd9e8}.tnav .brand .sig{color:var(--term)}.tnav .brand .dim{color:var(--dim)}
+.tnav .lnk{display:flex;gap:20px;flex-wrap:wrap}.tnav .lnk a{font-family:var(--mono);font-size:12px;color:var(--muted);text-decoration:none}.tnav .lnk a:hover{color:#fff}
+h1{font:600 clamp(32px,4.6vw,48px)/1.1 var(--serif);letter-spacing:-.015em;margin:0 0 12px}h1 em{color:var(--term);font-weight:400}
+h2{font:600 25px/1.2 var(--serif);margin:34px 0 8px}.sub{color:var(--muted);max-width:720px;margin:0 0 26px}
+.pill{display:inline-flex;gap:9px;align-items:center;font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#a9c4e4;border:1px solid var(--line2);background:rgba(15,26,48,.6);border-radius:999px;padding:6px 14px;margin-bottom:20px}.pill .blip{width:7px;height:7px;border-radius:50%;background:var(--term);box-shadow:0 0 9px var(--term)}
+.card{background:rgba(10,18,38,.6);border:1px solid var(--line);border-radius:14px;padding:20px 22px;margin:14px 0}
+table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}th,td{text-align:left;padding:10px 9px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--dim);font:500 10.5px var(--mono);text-transform:uppercase;letter-spacing:.08em}td.num{text-align:right;font-family:var(--mono)}td.mono{font-family:var(--mono);color:var(--term)}
+a{color:var(--term)}.note{font-size:13px;color:var(--muted)}.good{color:var(--green)}footer{border-top:1px solid var(--line);margin-top:34px;padding-top:20px;color:var(--muted);font-size:13px}
+@media(max-width:700px){table{font-size:11px}th,td{padding:7px 5px}}
+</style></head><body><div class="wrap">
+<header class="tnav"><a class="brand" href="/"><span class="sig">◢</span> shipyard <span class="dim">·</span> inference</a><nav class="lnk"><a href="/pricing">pricing</a><a href="/connect">connect</a><a href="/docs/quickstart">quickstart</a><a href="/compare">compare</a><a href="/agents.md">agents.md</a><a href="/manifesto">manifesto</a></nav></header>
+<span class="pill"><span class="blip"></span> sourced · price version 2026-12-06-v2 · checked 2026-11-28</span>
+<h1>Compare, <em>honestly.</em></h1>
+<p class="sub">Same model class, same token volume: <strong>1M input + 1M output</strong>. Every figure has a source and a date. The Router's published price version governs billing, and pinned models never get substituted.</p>
+<div class="card"><strong>Token prices</strong>
+<table><thead><tr><th>Route</th><th>Model</th><th class="num">In /1M</th><th class="num">Out /1M</th><th class="num">Run</th><th>Source</th></tr></thead><tbody>
+<tr><td class="mono">Inference · auto</td><td>claude-haiku-4-5 (curated alias)</td><td class="num">$1.00</td><td class="num">$5.00</td><td class="num">$6.00</td><td><a href="https://platform.claude.com/docs/en/about-claude/pricing">Claude API pricing</a></td></tr>
+<tr><td class="mono">Inference · pinned</td><td>anthropic/claude-haiku-4-5-20251001</td><td class="num">$1.00</td><td class="num">$5.00</td><td class="num">$6.00</td><td><a href="https://platform.claude.com/docs/en/about-claude/pricing">Claude API pricing</a></td></tr>
+<tr><td class="mono">Inference · nous</td><td>anthropic/claude-haiku-4.5</td><td class="num">$0.80</td><td class="num">$4.00</td><td class="num">$4.80</td><td><a href="https://inference-api.nousresearch.com/v1/models">Nous Portal API (~20% under list)</a></td></tr>
+<tr><td class="mono">OpenRouter</td><td>Anthropic Haiku 4.5 class</td><td class="num">$1.00</td><td class="num">$5.00</td><td class="num">$6.00</td><td><a href="https://openrouter.ai/docs/faq">OpenRouter FAQ</a></td></tr>
+<tr><td class="mono">Direct · Anthropic</td><td>Claude Haiku 4.5</td><td class="num">$1.00</td><td class="num">$5.00</td><td class="num">$6.00</td><td><a href="https://platform.claude.com/docs/en/about-claude/pricing">Claude API pricing</a></td></tr>
+<tr><td class="mono">Inference · baseline</td><td>claude-sonnet-4-5</td><td class="num">$3.00</td><td class="num">$15.00</td><td class="num">$18.00</td><td><a href="https://platform.claude.com/docs/en/about-claude/pricing">Claude API pricing</a></td></tr>
+</tbody></table><p class="note">Sources checked 2026-11-28. Haiku 4.5 is $1/$5 under both direct/Hopscotch ids; Nous Portal meters <code>anthropic/claude-haiku-4.5</code> at $0.80/$4.00 (~20% below list).</p></div>
+<div class="card"><strong>Measured speed &amp; quality benchmarks</strong> <span class="note">· Measured 28 November 2026 · recorded 36-task run (<code>eval/run.mts --live</code>)</span>
+<table><thead><tr><th>Route / Competitor</th><th>Workload</th><th class="num">Pass rate</th><th class="num">p50</th><th class="num">p95</th><th class="num">Metered cost</th></tr></thead><tbody>
+<tr><td class="mono">Shipyard · model: "auto"</td><td>36 tasks (12 code · 12 tool · 12 reason)</td><td class="num good">97.2% (35/36)</td><td class="num">1,637 ms</td><td class="num">9,360 ms</td><td class="num good">$0.003934</td></tr>
+<tr><td class="mono">Direct Anthropic · claude-sonnet-4-5</td><td>36 tasks (12 code · 12 tool · 12 reason)</td><td class="num">100.0% (36/36)</td><td class="num">1,727 ms</td><td class="num">4,664 ms</td><td class="num">$0.105507</td></tr>
+</tbody></table><p class="note">Every task, prompt, latency, and per-call cost is committed in <code>docs/2026-11-28-eval-results.md</code>. On this 36-task suite, Jev auto-routing selected <code>gpt-4o-mini</code> (24) and <code>gpt-4.1-mini</code> (12), cutting cost by 96.3% with 1 missed reasoning task.</p></div>
+<div class="card"><strong>Platform and settlement fees</strong>
+<table><thead><tr><th>Route</th><th>Inference markup</th><th>Fee on funding</th><th>Source</th></tr></thead><tbody>
+<tr><td class="mono">Inference · x402</td><td>0%</td><td>None on the inference side; one on-chain settle per channel close</td><td><a href="/pricing">/pricing</a></td></tr>
+<tr><td class="mono">OpenRouter</td><td>0% token markup</td><td>5.5% Standard, 8% Business, 5% crypto on credit purchases; $0.80 minimum per FAQ</td><td><a href="https://openrouter.ai/pricing/">pricing</a> · <a href="https://openrouter.ai/docs/faq">FAQ</a></td></tr>
+<tr><td class="mono">Direct provider</td><td>List price</td><td>Not stated</td><td><a href="https://platform.claude.com/docs/en/about-claude/pricing">Claude API pricing</a></td></tr>
+</tbody></table>
+<p class="note">Worked math: one <code>gpt-4o-mini</code> run at 1M+1M is <strong>$0.75</strong> ($0.15 + $0.60) exactly. Buying $0.75 of credits at OpenRouter's Standard 5.5% fee costs $0.79; at Business 8%, $0.81 — before the FAQ's $0.80 minimum. Full derivation on <a href="/pricing">/pricing</a>.</p></div>
+<div class="card"><strong>Where they are better</strong>
+<p class="note"><strong>OpenRouter:</strong> 600+ models, multiple providers per model, unified UI, aggregated billing, budgets and analytics. If you need breadth behind one account, that wins.</p>
+<p class="note"><strong>Direct provider:</strong> first-party account, native model features and release cadence, provider contracts. If you only use one model, going direct is simpler.</p></div>
+<div class="card"><strong>Reading the ~67% comparison</strong>
+<p class="note">At 1M in + 1M out, <code>claude-haiku-4-5</code> at $1/$5 is $6.00 vs direct <code>claude-sonnet-4-5</code> list at $3/$15 = $18.00 — up to ~67% on that comparison. A <strong>same-tier pinned baseline may be lower</strong> — <code>anthropic/claude-sonnet-5</code> is $2/$10 per the <a href="https://platform.claude.com/docs/en/about-claude/pricing">Claude API pricing</a> page — so model choice is part of the saving. <a href="/compare.md">compare.md →</a></p></div>
+<footer>Full source list, dates and caveats: <a href="/compare.md">compare.md</a> · <a href="/pricing.md">pricing.md</a> · <a href="/llms.txt">llms.txt</a></footer>
+</div></body></html>

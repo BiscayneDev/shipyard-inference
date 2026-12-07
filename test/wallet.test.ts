@@ -20,7 +20,7 @@ function mockSigner(onSignMessage?: () => void): SolanaSigner {
 test('composes a cost-routed, wallet-paid Router', async () => {
   const wi = await createWalletInference({
     signer: mockSigner(),
-    baseURL: 'https://usepod.example/v1',
+    baseURL: 'https://x402.example/v1',
     network: 'devnet',
     models: [model('commodity', { inputCostPerMTok: 1, outputCostPerMTok: 1 })],
   })
@@ -35,7 +35,7 @@ test('opens an MPP session when a budget is set', async () => {
   let signs = 0
   const wi = await createWalletInference({
     signer: mockSigner(() => (signs += 1)),
-    baseURL: 'https://usepod.example/v1',
+    baseURL: 'https://x402.example/v1',
     network: 'devnet',
     sessionBudget: '5000000',
   })
@@ -53,7 +53,7 @@ test('routes across the wallet provider and extra candidates (cheapest wins)', a
 
   const wi = await createWalletInference({
     signer: mockSigner(),
-    baseURL: 'https://usepod.example/v1',
+    baseURL: 'https://x402.example/v1',
     network: 'devnet',
     models: [model('commodity', { inputCostPerMTok: 5, outputCostPerMTok: 5 })],
     extraCandidates: [cheap],

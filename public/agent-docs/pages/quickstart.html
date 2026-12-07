@@ -1,0 +1,30 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>Quickstart · Shipyard Inference</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/><link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<style>:root{--bg:#050a18;--panel:#0a1226;--line:#16223a;--line2:#22345a;--fg:#e8eef6;--muted:#8fa3bd;--dim:#5d7089;--term:#6b9ce0;--green:#86d6a8;--serif:"Playfair Display",Georgia,serif;--mono:"JetBrains Mono",ui-monospace,Menlo,monospace;--sans:"Inter",system-ui,sans-serif}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.65 var(--sans)}.wrap{max-width:860px;margin:0 auto;padding:0 26px 70px}.tnav{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:22px 0;border-bottom:1px solid var(--line);margin-bottom:36px}.brand{font:500 13px var(--mono);letter-spacing:.14em;text-transform:uppercase}.brand .sig{color:var(--term)}.lnk{display:flex;gap:20px;flex-wrap:wrap}.lnk a,.card a{color:var(--term);text-decoration:none;font:12px var(--mono)}h1{font:600 clamp(32px,4.6vw,48px)/1.1 var(--serif);margin:0 0 10px}h1 em{color:var(--term);font-weight:400}.sub{color:var(--muted);margin:0 0 26px}.pill{display:inline-flex;gap:9px;align-items:center;font:11px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:#a9c4e4;border:1px solid var(--line2);border-radius:999px;padding:6px 14px;margin-bottom:20px}.pill .blip{width:7px;height:7px;border-radius:50%;background:var(--term)}h2{font:600 24px var(--serif);margin:26px 0 6px}.card{background:rgba(10,18,38,.6);border:1px solid var(--line);border-radius:14px;padding:18px 22px;margin:12px 0}.card strong{font-size:15px}pre{background:rgba(10,18,38,.65);border:1px solid var(--line);border-radius:12px;padding:14px;overflow:auto;font:13px/1.7 var(--mono);color:#d7e2f0}code{font-family:var(--mono);color:var(--term)}.note{color:var(--muted);font-size:13px}footer{border-top:1px solid var(--line);margin-top:30px;padding-top:18px;color:var(--muted);font-size:13px}</style></head><body><div class="wrap">
+<header class="tnav"><a class="brand" href="/"><span class="sig">◢</span> shipyard · inference</a><nav class="lnk"><a href="/docs">docs</a><a href="/pricing">pricing</a><a href="/agents.md">agents.md</a><a href="/compare">compare</a></nav></header>
+<span class="pill"><span class="blip"></span> two-line switch · no install script</span>
+<h1>Switch in <em>two lines.</em></h1><p class="sub">Base URL: <code>https://shipyard-inference.vercel.app/v1</code>. Key: your existing Shipyard key. Then set <code>model: "auto"</code>.</p>
+<div class="card"><strong>OpenAI SDK</strong><pre>import OpenAI from 'openai'
+const client = new OpenAI({
+  baseURL: 'https://shipyard-inference.vercel.app/v1', // line 1
+  apiKey: process.env.SHIPYARD_API_KEY!,               // line 2
+})
+const res = await client.chat.completions.create({
+  model: 'auto', messages: [{ role: 'user', content: 'hello' }],
+})</pre></div>
+<div class="card"><strong>curl</strong><pre>export BASE=https://shipyard-inference.vercel.app/v1
+export KEY='&lt;your existing key&gt;'
+curl -fsS $BASE/chat/completions \
+  -H "authorization: Bearer ***" -H 'content-type: application/json' \
+  -d '{"model":"auto","messages":[{"role":"user","content":"hi"}]}'</pre></div>
+<div class="card"><strong>Claude Code</strong><pre>export ANTHROPIC_BASE_URL=https://shipyard-inference.vercel.app
+export ANTHROPIC_API_KEY='&lt;your existing key&gt;'</pre><p class="note">Claude Code appends /v1/messages, which the gateway implements. Choose <code>auto</code> in the model selector where available.</p></div>
+<div class="card"><strong>Cursor</strong><p class="note">Settings → Models → OpenAI-compatible provider. Override OpenAI Base URL: <code>https://shipyard-inference.vercel.app/v1</code>; API key: your existing key; model: <code>auto</code>.</p></div>
+<div class="card"><strong>Continue</strong><pre>providers:
+  - provider: openai
+    apiBase: https://shipyard-inference.vercel.app/v1
+    apiKey: &lt;your existing key&gt;
+    model: auto</pre></div>
+<div class="card"><strong>State, plainly</strong><p class="note">Self-serve keys: <code>/keys</code> or <code>POST /api/keys</code>, each with a $5/day spend cap by default; if the operator closes it, new keys get 403 and existing keys work. Operator-issued keys: <code>POST /api/owner/keys</code>. Wallet-signed keys: <code>GET /v1/keys/wallet/challenge</code> → sign → <code>POST /v1/keys/wallet</code> (501 when disabled). <code>/portal/</code> is 503 — do not poll it.</p><p class="note">No key? An unauthenticated inference call returns a 402 x402 USDC/Solana challenge. Follow <a href="/agents.md">agents.md</a>.</p></div>
+<footer>Markdown twin: <a href="/docs/quickstart.md">quickstart.md</a> · verify with <a href="/v1/models">GET /v1/models</a> (public) and <code>GET /v1/requests/:id</code>.</footer>
+</div></body></html>

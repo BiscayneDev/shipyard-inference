@@ -6,6 +6,7 @@ export { resolveModelList } from './config.js'
 export type {
   GatewayConfig,
   GatewayModel,
+  GatewayModelMetadata,
   X402PaymentInfo,
   DecisionsConfig,
   GuardrailsConfig,
@@ -43,8 +44,13 @@ export {
 } from './dev-keys.js'
 export type { DevKeyView, DevKeyResult } from './dev-keys.js'
 export type { ApiKeyStore, Account, IssuedKey, SupabaseApiKeyStoreOptions } from './keys.js'
+export { newKeyUserId } from './keys.js'
 export {
   selfServeKeysOpen,
+  selfServeDailyCapUsd,
+  selfServeProjectId,
+  SELF_SERVE_PROJECT_PREFIX,
+  DEFAULT_SELF_SERVE_DAILY_CAP_USD,
   canMintKey,
   closedPage,
   SELF_SERVE_CSS,
@@ -78,6 +84,19 @@ export type {
   ConversationAnchor,
   ConversationAnchorStore,
 } from './anchor.js'
+export {
+  MemorySessionPinStore,
+  SESSION_TTL_MS,
+  MAX_SESSION_ENTRIES,
+  resolveSessionId,
+  sessionScopeKey,
+  sessionStateToHints,
+} from './session-pin.js'
+export type {
+  SessionPinStore,
+  SessionState,
+  ModelChangeReason,
+} from './session-pin.js'
 export { MemoryChannelStore, NoOpChannelStore } from './channels.js'
 export type { ChannelStore, OpenChannel } from './channels.js'
 
@@ -92,3 +111,5 @@ export {
   DEFAULT_CONNECTION_HOLD_USD,
 } from './connection-budget.js'
 export type { ConnectionBudget, ConnectionHold, ConnectionLedgerStore, ConnectionDrift } from './connection-budget.js'
+export { runDeepHealthParityCheck } from './health-parity.js'
+export type { DeepHealthParityOptions, DeepHealthParityReport, StoreParityResult } from './health-parity.js'

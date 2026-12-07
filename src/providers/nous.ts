@@ -9,7 +9,7 @@ export interface NousProviderOptions {
   apiKey?: string
   /** Override the base URL (e.g. to route Hermes via OpenRouter instead). */
   baseURL?: string
-  /** Default model. Defaults to `Hermes-4-405B`. */
+  /** Default model. Defaults to `openai/gpt-4.1-mini` on Nous Portal. */
   defaultModel?: string
   defaultMaxTokens?: number
   /** Custom fetch (e.g. `createPayingFetch`). */
@@ -20,7 +20,7 @@ export interface NousProviderOptions {
  * Nous Research (Hermes) provider. The Nous Portal endpoint is OpenAI-compatible,
  * so this is a thin pre-configured `OpenAIProvider` — Hermes models become
  * routable, payable candidates for the Router. Open-weight and inexpensive, they
- * pair well with `costOptimized` as a commodity tier alongside UsePod.
+ * pair well with `costOptimized` as a commodity tier alongside direct providers.
  */
 export function createNousProvider(options: NousProviderOptions = {}): LLMProvider {
   const apiKey = options.apiKey ?? process.env.NOUS_API_KEY
@@ -33,7 +33,7 @@ export function createNousProvider(options: NousProviderOptions = {}): LLMProvid
   return new OpenAIProvider({
     apiKey: apiKey ?? 'nous',
     baseURL: options.baseURL ?? NOUS_BASE_URL,
-    defaultModel: options.defaultModel ?? 'Hermes-4-405B',
+    defaultModel: options.defaultModel ?? 'openai/gpt-4.1-mini',
     defaultMaxTokens: options.defaultMaxTokens,
     fetch: options.fetch,
   })

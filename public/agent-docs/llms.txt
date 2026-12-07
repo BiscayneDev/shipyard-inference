@@ -1,0 +1,46 @@
+# Shipyard Inference
+> OpenAI-compatible inference gateway. One endpoint, cost-aware routing with `model: auto`, per-call USDC settlement over x402 on Solana. Pay per call in USDC over x402. No subscription or seats.
+
+Base URL: https://shipyard-inference.vercel.app
+Gateway: `/v1` (OpenAI-compatible). `GET /v1/models` is public — no key needed.
+
+## Pages
+- [Home](/), [Home (markdown)](/index.md)
+- [Pricing](/pricing), [Pricing (markdown)](/pricing.md)
+- [Connect your IDE](/connect), [Connect (markdown)](/connect.md)
+- [Compare providers](/compare), [Compare (markdown)](/compare.md)
+- [Quickstart](/docs/quickstart), [Quickstart (markdown)](/docs/quickstart.md)
+- [Docs index](/docs)
+- [Manifesto](/manifesto), [Manifesto (markdown)](/manifesto.md)
+- [Playground](/playground)
+- [Advertise on idle time](/advertise)
+
+## Agent entry points
+- [agents.md](/agents.md) — idempotent procedure: discover, read the 402 challenge, fund a channel, make a `model: auto` call, verify. Includes error codes.
+- [agents-snippet.md](/agents-snippet.md) — short block to paste into AGENTS.md or CLAUDE.md.
+- [SKILL.md](/SKILL.md) — Agent Skills format (YAML frontmatter + body).
+- [llms-full.txt](/llms-full.txt) — all agent docs concatenated.
+- [openapi.json](/openapi.json) — machine-readable HTTP surface.
+- [pricing.md](/pricing.md) — model rates, spend ceilings, settlement-fee math.
+- [compare.md](/compare.md) — identical-volume comparison with sources and dates.
+- [robots.txt](/robots.txt), [sitemap.xml](/sitemap.xml)
+
+## Which path for which job
+| Job | Path |
+| --- | --- |
+| I am an agent and need to connect | `/agents.md` |
+| I want a paste-in block for my repo | `/agents-snippet.md` |
+| I need a skills manifest | `/SKILL.md` |
+| I want the cheapest capable model | `POST /v1/chat/completions` with `model: "auto"` |
+| I need to know routable models | `GET /v1/models` (public) |
+| I need prices and settlement math | `/pricing.md` |
+| I need a provider comparison with sources | `/compare.md` |
+| I need a 2-line SDK/IDE switch | `/docs/quickstart.md` |
+| I need the error-code contract | `/agents.md#error-contract` |
+| I need to top up | `POST /v1/topup`, or settle the 402 challenge from any inference call |
+| I need to verify what happened | `GET /v1/requests/:id`, `GET /me` (key-authed) |
+
+## Pause state — read before retrying
+- `/portal/` returns **503** (chat portal paused for a security update). Do not poll it; nothing changes by retrying.
+- Self-serve key creation is **closed**: `/connect` and `POST /api/keys` refuse new keys. Existing keys keep working. Ask the operator for an owner-issued key (`POST /api/owner/keys`; see `/owner/keys`), or use wallet-signed key issuance at `POST /v1/keys/wallet` when that deployment has it enabled (501 otherwise).
+- Funding is USDC on Solana via the x402 challenge described in `/agents.md`. No browser is required. Need USDC? Buy it at https://buy.moonpay.com (third party — KYC, fees, and availability are theirs; we do not operate or endorse it).

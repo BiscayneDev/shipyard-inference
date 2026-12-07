@@ -13,6 +13,11 @@ export function isCapable(
   hints: RoutingHints | undefined,
   params: LLMChatParams,
 ): boolean {
+  // Pin-only checkpoints NEVER enter
+  // `model: "auto"` or unpinned strategy selection under any circumstance; they
+  // are only eligible when explicitly pinned via `hints.pin`.
+  if (meta.pinOnly && !hints?.pin) return false
+
   const caps = meta.capabilities
 
   // Tools: required explicitly or implied by a tool-bearing request.
@@ -44,4 +49,44 @@ export function isCapable(
   }
 
   return true
+}
+
+export type ModelFamily =
+  | 'claude'
+  | 'openai'
+  | 'deepseek'
+  | 'qwen'
+  | 'kimi'
+  | 'hermes'
+  | 'llama'
+  | 'gemini'
+  | 'mistral'
+  | 'minimax'
+  | 'other'
+
+/**
+ * Normalizes a provider/wire model ID (e.g. `anthropic/claude-sonnet-5`,
+ * `openai-main/gpt-5`, `nousresearch/hermes-4-405b`) to its canonical model family.
+ */
+export function inferModelFamily(modelId: string | undefined | null): ModelFamily {
+  const id = (modelId ?? '').trim().toLowerCase()
+  if (!id) return 'other'
+  if (id.includes('claude') || id.startsWith('anthropic/')) return 'claude'
+  if (
+    id.includes('gpt-') ||
+    id.startsWith('openai/') ||
+    id.startsWith('openai-main/') ||
+    /(?:^|\/)o[134](?:$|-)/.test(id)
+  ) {
+    return 'openai'
+  }
+  if (id.includes('deepseek')) return 'deepseek'
+  if (id.includes('qwen')) return 'qwen'
+  if (id.includes('kimi') || id.includes('moonshot')) return 'kimi'
+  if (id.includes('hermes')) return 'hermes'
+  if (id.includes('llama')) return 'llama'
+  if (id.includes('gemini') || id.startsWith('google/')) return 'gemini'
+  if (id.includes('mistral') || id.includes('mixtral') || id.includes('codestral')) return 'mistral'
+  if (id.includes('minimax')) return 'minimax'
+  return 'other'
 }

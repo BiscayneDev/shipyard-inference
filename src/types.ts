@@ -44,7 +44,7 @@ export interface ToolDefinition {
  * Optional hints that steer router model selection. Every field is optional and
  * additive: a caller that omits `routingHints` (or omits any individual field)
  * gets the pre-router behaviour unchanged. Hints are ignored by the leaf
- * providers (Anthropic/OpenAI/UsePod) — only `Router` reads them.
+ * providers (Anthropic/OpenAI) — only `Router` reads them.
  */
 export interface RoutingHints {
   /** Opt-in bounded chat: one tier, one coding, one guardrail attempt at most. */
@@ -75,10 +75,24 @@ export interface RoutingHints {
    * stale preference never takes an app down.
    */
   providers?: string[]
+  /**
+   * Model-family blocklist for cross-model adversarial critique (e.g. `['claude']`).
+   * Excludes models belonging to those families whenever at least one capable model
+   * from another family is available; gracefully falls back if the pool would be empty.
+   */
+  excludeFamilies?: string[]
   /** Client floor on the auto-tier decision: the effective tier is never below this. */
   minTier?: 'economy' | 'standard' | 'frontier'
   /** Client cap on the auto-tier decision: the effective tier is never above this. */
   maxTier?: 'economy' | 'standard' | 'frontier'
+  /**
+   * Key-scoped restriction (issued key metadata, Hopscotch parity): selection
+   * may only consider these provider candidates / models. Applied at plan()
+   * AFTER the health filter — an EMPTY intersection is a refusal, never a
+   * silent fallback to the full pool. Set by the gateway from the key's
+   * `allowedProviders` / `allowedModels` mint-time metadata.
+   */
+  keyScope?: { providers?: string[]; models?: string[] }
   /**
    * Soft preference (e.g. set by the conversation anchor): prefer this
    * provider/model for continuity, but ALWAYS fall through to the rest of the
@@ -87,6 +101,20 @@ export interface RoutingHints {
    * cheapest-capable ordering. `pin` still wins when both are present.
    */
   prefer?: { provider?: string; model?: string }
+  /**
+   * Opt-in session affinity (`x-shipyard-session` header or `shipyard.session`
+   * body field): carries hysteresis state (previous provider/model/tier and
+   * warm cached prefix tokens) so the router never tiers down mid-session and
+   * weighs `cacheReadCostPerMTok` when ranking session candidates.
+   */
+  session?: {
+    id: string
+    activeSession?: boolean
+    previousProvider?: string
+    previousModel?: string
+    previousTier?: 'economy' | 'standard' | 'frontier'
+    cachedTokens?: number
+  }
 }
 
 export interface LLMChatParams {
@@ -127,6 +155,8 @@ export interface LLMResponse {
   content: string | null
   toolCalls: ToolCall[]
   stopReason: 'end_turn' | 'tool_use' | 'max_tokens'
+  /** Exact model identifier reported by the serving upstream provider, when present. */
+  model?: string
   /** Token usage from the upstream, when available. Optional — some proxies strip it. */
   usage?: UsageInfo
 }

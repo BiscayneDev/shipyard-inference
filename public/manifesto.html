@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>Death to Tokenmaxxing — the Shipyard manifesto</title>
 <meta name="description" content="A clearing house for the agent economy: one principal, many agents, one balance. The Shipyard manifesto on agent spend, open models, and compute net worth."/>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg"/>
 <link rel="preconnect" href="https://fonts.googleapis.com"/>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
 <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;1,400;1,600&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet"/>
@@ -39,13 +40,19 @@
 
   nav { position: fixed; top: 0; left: 0; right: 0; z-index: 30;
     display: flex; justify-content: space-between; align-items: center;
-    padding: 22px 34px; mix-blend-mode: screen; }
-  .brand { font-family: var(--mono); font-size: 12px; letter-spacing: 0.24em; text-transform: uppercase; color: #cdd9e8; }
-  nav .links { display: flex; gap: 26px; }
-  nav .links a { font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--fade); transition: color .25s ease; }
+    padding: 12px 34px; background: rgba(5,10,24,0.82); backdrop-filter: blur(10px);
+    border-bottom: 1px solid rgba(110,130,156,0.14); }
+  .brand { font-family: var(--mono); font-size: 12px; letter-spacing: 0.24em; text-transform: uppercase; color: #cdd9e8; display: inline-flex; align-items: center; min-height: 44px; }
+  nav .links { display: flex; gap: 22px; align-items: center; flex-wrap: wrap; }
+  nav .links a { font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--fade); transition: color .25s ease; display: inline-flex; align-items: center; min-height: 44px; }
   nav .links a:hover { color: #fff; }
   nav .links a.here { color: var(--blue); }
-  @media (max-width: 720px) { nav .links { display: none; } }
+  @media (max-width: 720px) {
+    nav { padding: 8px 18px; }
+    .brand { font-size: 11px; letter-spacing: 0.16em; }
+    nav .links { gap: 14px; }
+    nav .links a.desk-only { display: none; }
+  }
 
   /* ============ HERO: the ship again, manifesto title ============ */
   .hero { position: relative; height: 88vh; min-height: 560px; overflow: hidden;
@@ -72,7 +79,7 @@
     background: linear-gradient(90deg, rgba(5,10,24,0.88) 0%, rgba(5,10,24,0.66) 34%, rgba(5,10,24,0.18) 58%, transparent 75%);
   }
   @media (max-width: 720px) {
-    .hero::before { background: linear-gradient(180deg, rgba(5,10,24,0.55) 0%, rgba(5,10,24,0.3) 34%, rgba(5,10,24,0.85) 72%, var(--night) 100%); }
+    .hero::before { background: linear-gradient(180deg, rgba(5,10,24,0.62) 0%, rgba(5,10,24,0.45) 32%, rgba(5,10,24,0.92) 56%, var(--night) 100%); }
   }
   .hero::after {
     content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 2;
@@ -109,8 +116,10 @@
 
   /* ============ FOOTER ============ */
   footer { border-top: 1px solid rgba(143,163,189,0.14); padding: 34px 0 60px; }
-  .foot-row { display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
+  .foot-row { display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; align-items: center; }
+  .foot-links { display: flex; gap: 18px; flex-wrap: wrap; align-items: center; }
   .foot-row, .foot-row a { font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--fade); }
+  .foot-row a { display: inline-flex; align-items: center; min-height: 44px; }
   .foot-row a:hover { color: #fff; }
   .foot-note { font-family: var(--serif); font-style: italic; font-size: 18px; color: var(--mist); margin-top: 26px; }
 </style>
@@ -118,9 +127,9 @@
 <body>
 
 <nav>
-  <div class="brand">shipyard · inference</div>
+  <a class="brand" href="/">shipyard · inference</a>
   <div class="links">
-    <a href="/">inference</a><a href="/pricing">pricing</a><a href="/me">usage</a><a href="/connect">connect</a><a class="here" href="/manifesto">manifesto</a>
+    <a href="/">inference</a><a href="/pricing">pricing</a><a class="desk-only" href="/me">usage</a><a href="/connect">connect</a><a class="here desk-only" href="/manifesto">manifesto</a>
   </div>
 </nav>
 
@@ -179,8 +188,8 @@
 <footer class="wrap">
   <div class="foot-row">
     <div>shipyard · inference</div>
-    <div>
-      <a href="/">inference</a> &nbsp; <a href="/pricing">pricing</a> &nbsp; <a href="/me">usage</a> &nbsp; <a href="/dashboard/">dashboard</a> &nbsp; <a href="/connect">connect</a>
+    <div class="foot-links">
+      <a href="/">inference</a><a href="/pricing">pricing</a><a href="/me">usage</a><a href="/dashboard/">dashboard</a><a href="/connect">connect</a>
     </div>
   </div>
   <div class="foot-note">Fair winds and a following sea.</div>

@@ -3,30 +3,6 @@ export { AnthropicProvider } from './providers/anthropic.js'
 export type { AnthropicProviderOptions } from './providers/anthropic.js'
 export { OpenAIProvider } from './providers/openai.js'
 export type { OpenAIProviderOptions } from './providers/openai.js'
-export { createUsePodProvider } from './providers/usepod.js'
-export type {
-  UsePodProviderOptions,
-  UsePodFamily,
-} from './providers/usepod.js'
-// UsePod model catalog: discover /v1/models + curated best-per-tier selection,
-// so the Router can cost-rank and auto-tier UsePod's marketplace models.
-export {
-  createUsePodCandidate,
-  fetchUsePodModels,
-  selectUsePodModels,
-  classifyUsePodModel,
-  usePodFallbackCatalog,
-  USEPOD_PREFERRED,
-} from './providers/usepod-catalog.js'
-export type {
-  UsePodCandidateOptions,
-  FetchUsePodModelsOptions,
-  SelectUsePodOptions,
-  UsePodModelClass,
-} from './providers/usepod-catalog.js'
-// UsePod account + on-chain funding helpers
-export * from './usepod/index.js'
-
 export { createNousProvider } from './providers/nous.js'
 export {
   createHopscotchProvider,
@@ -64,6 +40,31 @@ export * from './tender/index.js'
 
 // Cost-aware routing
 export * from './router/index.js'
+
+// Single sourced model catalog
+export {
+  CATALOG,
+  CATALOG_PRICE_VERSION,
+  CATALOG_PRICE_VERSION_HISTORY,
+  SOURCED_CLOUD_MODELS,
+  PUBLISHED_PRICING_ROWS,
+  DIRECT_ANTHROPIC_MODELS,
+  DIRECT_OPENAI_MODELS,
+  CURATED_CATALOG_CHECKED_AT,
+  catalogModelsForRoute,
+  defaultZdrForRoute,
+  findCatalogRow,
+  toModelMetadata,
+  hardwareFitForLadderModel,
+} from './catalog/models.js'
+export type {
+  CatalogEntry,
+  CatalogPriceVersionEntry,
+  CatalogRoute,
+  HardwareFit,
+  SourcedModelRow,
+  ZdrQualification,
+} from './catalog/models.js'
 
 // Typed-decision inference — System One models (TypeSafe Jev et al.)
 export * from './decisions/index.js'
@@ -104,3 +105,5 @@ export type {
   RoutingHealth,
   ProviderHealthRow,
 } from './operator/types.js'
+
+export { inferModelFamily, type ModelFamily } from './router/capabilities.js'
