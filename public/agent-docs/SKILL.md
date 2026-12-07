@@ -29,7 +29,7 @@ Then set `model: "auto"`. `GET /v1/models` is public and needs no key.
 
 ## State, plainly
 
-`/portal/` is **503** (paused for a security update). Self-serve keys at `/connect` and `POST /api/keys` are **closed**; existing keys work. Wallet-signed keys may be enabled (`501` otherwise); operator-issued keys use `POST /api/owner/keys`. Do not poll the portal or loop on closed issuance.
+`/portal/` is **503** (paused for a security update). Self-serve keys are **open** at `/keys`, `/connect` and `POST /api/keys`, each key in its own project with a default $5/day spend cap (`403` `self_serve_closed` if the operator closes it). Wallet-signed keys may be enabled (`501` otherwise); operator-issued keys use `POST /api/owner/keys`. Do not poll the portal or loop on closed issuance.
 
 ## Error contract
 

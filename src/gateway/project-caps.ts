@@ -30,6 +30,11 @@ export interface ProjectCapsConfig {
   caps: Record<string, number>
   /** Where spend is recorded. */
   store: ProjectSpendStore
+  /**
+   * Default daily cap for projects with no explicit cap whose id starts with
+   * `prefix` (self-serve projects). Explicit caps in `caps` always win.
+   */
+  defaultCap?: { prefix: string; capUsd: number }
   /** Top-up link in the over-cap response. Default {@link DEFAULT_TOP_UP_URL}. */
   topUpUrl?: string
   /** Clock (tests). Default `Date.now`. */
@@ -62,8 +67,11 @@ export interface ProjectCapStatus {
 /** The configured cap for a project, when one applies. */
 export function capFor(cfg: ProjectCapsConfig | undefined, projectId: string | undefined): number | undefined {
   if (!cfg || !projectId) return undefined
-  const cap = cfg.caps[projectId]
-  return typeof cap === 'number' && Number.isFinite(cap) && cap >= 0 ? cap : undefined
+  const cap = Object.hasOwn(cfg.caps, projectId) ? cfg.caps[projectId] : undefined
+  if (typeof cap === 'number' && Number.isFinite(cap) && cap >= 0) return cap
+  const d = cfg.defaultCap
+  if (d && projectId.startsWith(d.prefix) && Number.isFinite(d.capUsd) && d.capUsd >= 0) return d.capUsd
+  return undefined
 }
 
 /**

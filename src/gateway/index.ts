@@ -44,8 +44,13 @@ export {
 } from './dev-keys.js'
 export type { DevKeyView, DevKeyResult } from './dev-keys.js'
 export type { ApiKeyStore, Account, IssuedKey, SupabaseApiKeyStoreOptions } from './keys.js'
+export { newKeyUserId } from './keys.js'
 export {
   selfServeKeysOpen,
+  selfServeDailyCapUsd,
+  selfServeProjectId,
+  SELF_SERVE_PROJECT_PREFIX,
+  DEFAULT_SELF_SERVE_DAILY_CAP_USD,
   canMintKey,
   closedPage,
   SELF_SERVE_CSS,
