@@ -40,45 +40,42 @@ a{color:var(--term)}footer{border-top:1px solid var(--line);margin-top:50px;padd
 <div class="r"><span>Base URL</span><span>https://inference.openshipyard.xyz/v1</span></div>
 <div class="r"><span>API key</span><span>sk-••••••••••••</span></div>
 <div class="r"><span>Model</span><span>auto</span></div></div>
-<h2>Coding agents</h2><p class="note">Terminal and editor agents. Point each at the gateway and pick <code>auto</code>.</p><div class="grid"><div class="tool" id="hermes"><details><summary><span class="tn">Hermes Agent</span><span class="th">Run <code>hermes model</code>, pick Custom endpoint, paste the base URL and key.</span></summary><pre>hermes model
-# Select &quot;Custom endpoint&quot;
-# Base URL: https://inference.openshipyard.xyz/v1
-# API key: your Shipyard key
-# Model: auto</pre></details></div><div class="tool" id="opencode"><details><summary><span class="tn">OpenCode</span><span class="th">Add a custom provider with the openai-compatible package.</span></summary><pre>{
+<h2>Coding agents</h2><p class="note">Terminal and editor agents. Point each at the gateway and pick <code>auto</code>.</p><div class="grid"><div class="tool" id="hermes"><details><summary><span class="tn">Hermes Agent</span><span class="th">Set a custom endpoint in <code>~/.hermes/config.yaml</code>.</span></summary><pre>model:
+  default: auto
+  provider: custom
+  base_url: https://inference.openshipyard.xyz/v1
+  key_env: SHIPYARD_API_KEY
+
+# then: export SHIPYARD_API_KEY=&lt;your Shipyard key&gt;
+# hermes chat</pre></details></div><div class="tool" id="opencode"><details><summary><span class="tn">OpenCode</span><span class="th">Add a provider in <code>opencode.json</code> with the OpenAI-compatible package.</span></summary><pre>{
   &quot;$schema&quot;: &quot;https://opencode.ai/config.json&quot;,
-  &quot;providers&quot;: {
+  &quot;provider&quot;: {
     &quot;shipyard&quot;: {
+      &quot;npm&quot;: &quot;@ai-sdk/openai-compatible&quot;,
       &quot;name&quot;: &quot;Shipyard&quot;,
-      &quot;env&quot;: [&quot;SHIPYARD_API_KEY&quot;],
-      &quot;package&quot;: &quot;@opencode/ai/providers/openai-compatible&quot;,
-      &quot;settings&quot;: { &quot;baseURL&quot;: &quot;https://inference.openshipyard.xyz/v1&quot; },
+      &quot;options&quot;: {
+        &quot;baseURL&quot;: &quot;https://inference.openshipyard.xyz/v1&quot;,
+        &quot;apiKey&quot;: &quot;{env:SHIPYARD_API_KEY}&quot;
+      },
       &quot;models&quot;: { &quot;auto&quot;: { &quot;name&quot;: &quot;Shipyard auto&quot; } }
     }
   }
 }
-# then pick shipyard/auto</pre></details></div><div class="tool" id="cline"><details><summary><span class="tn">Cline</span><span class="th">Provider: OpenAI Compatible. Set the base URL, key and model.</span></summary><pre>API Provider: OpenAI Compatible
+// then: opencode run -m shipyard/auto &quot;hello&quot;</pre></details></div><div class="tool" id="cline"><details><summary><span class="tn">Cline</span><span class="th">Provider: OpenAI Compatible. Set the base URL, key and model.</span></summary><pre># Settings panel
+API Provider: OpenAI Compatible
 Base URL: https://inference.openshipyard.xyz/v1
 API Key: your Shipyard key
-Model ID: auto</pre></details></div><div class="tool" id="aider"><details><summary><span class="tn">Aider</span><span class="th">Two env vars, then prefix the model with <code>openai/</code>.</span></summary><pre>export OPENAI_API_BASE=https://inference.openshipyard.xyz/v1
+Model ID: auto
+
+# Or from the CLI
+cline auth -p openai -b https://inference.openshipyard.xyz/v1 -k $SHIPYARD_API_KEY -m auto</pre></details></div><div class="tool" id="aider"><details><summary><span class="tn">Aider</span><span class="th">Two env vars, then prefix the model with <code>openai/</code>.</span></summary><pre>export OPENAI_API_BASE=https://inference.openshipyard.xyz/v1
 export OPENAI_API_KEY=$SHIPYARD_API_KEY
-aider --model openai/auto</pre></details></div><div class="tool" id="continue"><details><summary><span class="tn">Continue</span><span class="th">Add an openai provider with <code>apiBase</code>.</span></summary><pre>models:
+aider --model openai/auto</pre></details></div><div class="tool" id="continue"><details><summary><span class="tn">Continue</span><span class="th">Add an openai provider with <code>apiBase</code> in your config.</span></summary><pre>models:
   - name: Shipyard auto
     provider: openai
     model: auto
     apiBase: https://inference.openshipyard.xyz/v1
-    apiKey: &lt;your Shipyard key&gt;</pre></details></div><div class="tool" id="zed"><details><summary><span class="tn">Zed</span><span class="th">Add an OpenAI-compatible provider in settings.json.</span></summary><pre>{
-  &quot;language_models&quot;: {
-    &quot;openai_compatible&quot;: {
-      &quot;Shipyard&quot;: {
-        &quot;api_url&quot;: &quot;https://inference.openshipyard.xyz/v1&quot;,
-        &quot;available_models&quot;: [
-          { &quot;name&quot;: &quot;auto&quot;, &quot;max_tokens&quot;: 128000 }
-        ]
-      }
-    }
-  }
-}
-# Zed asks for the key in the agent panel</pre></details></div><div class="tool" id="claude-code"><details><summary><span class="tn">Claude Code</span><span class="th">The gateway also serves <code>/v1/messages</code>, so two env vars do it.</span></summary><pre>export ANTHROPIC_BASE_URL=https://inference.openshipyard.xyz
+    apiKey: &lt;your Shipyard key&gt;</pre></details></div><div class="tool" id="claude-code"><details><summary><span class="tn">Claude Code</span><span class="th">The gateway serves <code>/v1/messages</code>, so two env vars do it. Claude Code may warn that it does not know the model <code>auto</code>. It still works.</span></summary><pre>export ANTHROPIC_BASE_URL=https://inference.openshipyard.xyz
 export ANTHROPIC_API_KEY=$SHIPYARD_API_KEY</pre></details></div></div><h2>SDKs</h2><p class="note">Same two settings in code.</p><div class="grid"><div class="tool" id="openai-python"><details><summary><span class="tn">OpenAI Python</span><span class="th">Pass <code>base_url</code> to the client.</span></summary><pre>from openai import OpenAI
 
 client = OpenAI(
@@ -115,7 +112,7 @@ llm = ChatOpenAI(
     api_key=os.environ[&quot;SHIPYARD_API_KEY&quot;],
     model=&quot;auto&quot;,
 )</pre></details></div></div>
-<div class="box" id="no-key"><h3>Need a key?</h3><p>Keys are handed out by hand for now. There is no sign-up. Ask through <a href="https://github.com/BiscayneDev/shipyard-inference/issues" rel="noopener">GitHub</a>, or run the gateway yourself with your own provider keys: see the <a href="https://github.com/BiscayneDev/shipyard-inference#readme" rel="noopener">readme</a>.</p></div>
+<div class="box" id="no-key"><h3>Need a key?</h3><p>Keys are issued by hand for now. There is no sign-up. You can open an issue on <a href="https://github.com/BiscayneDev/shipyard-inference/issues" rel="noopener">GitHub</a>, or run the gateway yourself with your own provider keys: see the <a href="https://github.com/BiscayneDev/shipyard-inference#readme" rel="noopener">readme</a>.</p></div>
 <div class="box"><h3>Don't see your tool?</h3><p>Any client with a base URL field uses the same three values. The <a href="/docs/quickstart">quickstart</a> has a curl example, and <a href="/v1/models">/v1/models</a> lists what the gateway serves.</p><p>The gateway speaks chat completions and the Anthropic messages format. It does not serve the Responses API or embeddings, so tools that need those won't work yet.</p></div>
 <footer>shipyard · inference · Fair winds and a following sea.</footer>
 </div></body></html>
