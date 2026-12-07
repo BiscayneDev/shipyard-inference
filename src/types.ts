@@ -81,6 +81,8 @@ export interface RoutingHints {
    * from another family is available; gracefully falls back if the pool would be empty.
    */
   excludeFamilies?: string[]
+  /** Explicit per-request opt-in (`shipyard.allow_uncensored_failover: true`) permitting failover onto pinOnly uncensored checkpoints when a mainstream provider returns `content_policy_blocked`. Default false. */
+  allowUncensoredFailover?: boolean
   /** Client floor on the auto-tier decision: the effective tier is never below this. */
   minTier?: 'economy' | 'standard' | 'frontier'
   /** Client cap on the auto-tier decision: the effective tier is never above this. */

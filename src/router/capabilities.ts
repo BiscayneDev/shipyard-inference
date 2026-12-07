@@ -13,7 +13,7 @@ export function isCapable(
   hints: RoutingHints | undefined,
   params: LLMChatParams,
 ): boolean {
-  // Pin-only checkpoints NEVER enter
+  // Pin-only checkpoints (e.g. uncensored/abliterated Lyber models) NEVER enter
   // `model: "auto"` or unpinned strategy selection under any circumstance; they
   // are only eligible when explicitly pinned via `hints.pin`.
   if (meta.pinOnly && !hints?.pin) return false

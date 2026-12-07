@@ -373,6 +373,7 @@ function buildModelXShipyard(
     ownedBy === 'hopscotch' ||
     ownedBy === 'nous' ||
     ownedBy === 'openrouter' ||
+    ownedBy === 'lyber' ||
     ownedBy === 'ollama'
       ? (ownedBy as CatalogRoute)
       : undefined

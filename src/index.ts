@@ -11,6 +11,16 @@ export {
   HOPSCOTCH_MODELS,
 } from './providers/hopscotch.js'
 export type { HopscotchProviderOptions } from './providers/hopscotch.js'
+export {
+  createLyberProvider,
+  createLyberCandidate,
+  LYBER_BASE_URL,
+  LYBER_MODELS,
+  LYBER_CONTENT_POLICY_FAILOVER_DEFAULT,
+  stripLyberPrefix,
+  ensureLyberPrefix,
+} from './providers/lyber.js'
+export type { LyberProviderOptions } from './providers/lyber.js'
 export type { NousProviderOptions } from './providers/nous.js'
 export { createOpenRouterProvider } from './providers/openrouter.js'
 export type { OpenRouterProviderOptions } from './providers/openrouter.js'

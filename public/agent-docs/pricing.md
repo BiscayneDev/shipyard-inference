@@ -29,6 +29,7 @@ Rates come from the single sourced catalog (`src/catalog/models.ts`, price versi
 
 Note on `gpt-4.1-nano`: OpenAI's model reference (`https://developers.openai.com/api/docs/models/gpt-4.1-nano.md`, checked 2026-11-28) lists `gpt-4.1-nano` ($0.10/$0.40) as Shut down on direct API, so direct OpenAI routes economy traffic to `gpt-4o-mini` ($0.15/$0.60). Nous Portal still lists `openai/gpt-4.1-nano` at $0.08/$0.32 (`https://inference-api.nousresearch.com/v1/models`, checked 2026-11-28).
 
+Note on optional pin-only checkpoints (`lyber/*`, gated on operator `LYBER_ENABLED=1` + `LYBER_API_KEY`): when enabled on a deployment, `lyber/deepseek-v4.1-flash-1017-abliterated` ($0.29/$0.99, ZDR `qualified`), `lyber/ling-3.1-flash-abliterated` ($0.29/$0.99, ZDR `qualified`), `lyber/ergo-abliterated` ($1.10/$3.33, ZDR `pending`), `lyber/hy4-abliterated` ($1.35/$3.75, ZDR `qualified`), `lyber/kimi-k31-pro-abliterated` ($4.00/$15.00, ZDR `qualified`), and `lyber/qwen4-35b-a3b-abliterated` ($0.04/$0.15, ZDR `not_qualified`) are served strictly pin-only (`uncensored: true`, `pin_only: true`) and never enter `model: "auto"`.
 
 ## Savings baseline
 

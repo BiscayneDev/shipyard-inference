@@ -34,6 +34,7 @@ export type CatalogRoute =
   | 'hopscotch'
   | 'nous'
   | 'openrouter'
+  | 'lyber'
   | 'ollama'
 
 export type { ZdrQualification }
@@ -58,7 +59,7 @@ export const CATALOG_PRICE_VERSION_HISTORY: readonly CatalogPriceVersionEntry[] 
   {
     version: '2026-12-06-v2',
     effectiveDate: '2026-12-06',
-    summary: 'Added versioned price catalog governance, per-route ZDR qualification metadata (including not_qualified routes), and claude-sonnet-4-6 active alias.',
+    summary: 'Added per-route ZDR qualification metadata, claude-sonnet-4-6 active alias, and pin-only Lyber abliterated checkpoints.',
   },
 ]
 
@@ -108,7 +109,7 @@ export interface SourcedModelRow {
   zdr_status?: ZdrQualification
   /** Public privacy / ZDR policy URL for this route. */
   zdr_source_url?: string
-  /** True when the model is strictly pin-only (never enters `auto`). */
+  /** True when the model is strictly pin-only (`lyber/*` — never enters `auto`). */
   pinOnly?: boolean
   /** True when the checkpoint is uncensored / abliterated. */
   uncensored?: boolean
@@ -171,8 +172,14 @@ const OPENAI_GPT41_NANO_URL = 'https://developers.openai.com/api/docs/models/gpt
 const OPENROUTER_MODELS_URL = 'https://openrouter.ai/api/v1/models'
 const OPENROUTER_PRIVACY_URL = 'https://openrouter.ai/docs/guides/features/privacy'
 const NOUS_PRIVACY_URL = 'https://nousresearch.com/privacy-policy/'
+const LYBER_PRICING_URL = 'https://www.lyber.ai/pricing/'
+const LYBER_ZDR_URL = 'https://www.lyber.ai/privacy/#zdr'
+const LYBER_HY4_ZDR_URL = 'https://www.lyber.ai/privacy/#hy4-zdr'
+const LYBER_ERGO_ZDR_URL = 'https://www.lyber.ai/privacy/#ergo-inference'
+const LYBER_QWEN4_ZDR_URL = 'https://www.lyber.ai/privacy/#qwen4-inference'
 const LOCAL_LADDER_SOURCE_URL =
   'https://github.com/BiscayneDev/shipyard-inference/blob/main/src/connect/hardware.ts'
+const LYBER_CATALOG_CHECKED_AT = '2026-12-06'
 
 export function defaultZdrForRoute(
   route: CatalogRoute,
@@ -193,6 +200,8 @@ export function defaultZdrForRoute(
       return { status: 'provider_default', sourceUrl: NOUS_PRIVACY_URL }
     case 'openrouter':
       return { status: 'not_qualified', sourceUrl: OPENROUTER_PRIVACY_URL }
+    case 'lyber':
+      return { status: 'qualified', sourceUrl: LYBER_ZDR_URL }
   }
 }
 
@@ -567,6 +576,137 @@ export const SOURCED_CLOUD_MODELS: readonly SourcedModelRow[] = [
     capabilities: ['tools', 'json', 'reasoning'],
     source_url: OPENROUTER_MODELS_URL,
     checked_at: CURATED_CATALOG_CHECKED_AT,
+  },
+
+  // ── Lyber pin-only uncensored / abliterated checkpoints (`src/providers/lyber.ts`) ──
+  // Policy: NEVER eligible for `model: "auto"` (`pinOnly: true`), explicitly labeled
+  // `uncensored: true`, metered at published Lyber list rates (zero markup), and
+  // carrying Lyber's exact per-checkpoint ZDR qualification (`qualified` / `pending` / `not_qualified`).
+  {
+    id: 'lyber/deepseek-v4.1-flash-1017-abliterated',
+    canonicalModel: 'lyber:deepseek-v4.1-flash-1017-abliterated',
+    aliases: [],
+    route: 'lyber',
+    inputCostPerMTok: 0.29,
+    outputCostPerMTok: 0.99,
+    cacheReadCostPerMTok: 0.029,
+    contextWindow: 1_048_576,
+    tier: 'economy',
+    tools: true,
+    reasoning: true,
+    capabilities: ['tools', 'json', 'reasoning', 'uncensored'],
+    source_url: LYBER_PRICING_URL,
+    checked_at: LYBER_CATALOG_CHECKED_AT,
+    price_version: CATALOG_PRICE_VERSION,
+    zdr_status: 'qualified',
+    zdr_source_url: LYBER_ZDR_URL,
+    pinOnly: true,
+    uncensored: true,
+  },
+  {
+    id: 'lyber/ling-3.1-flash-abliterated',
+    canonicalModel: 'lyber:ling-3.1-flash-abliterated',
+    aliases: [],
+    route: 'lyber',
+    inputCostPerMTok: 0.29,
+    outputCostPerMTok: 0.99,
+    cacheReadCostPerMTok: 0.029,
+    contextWindow: 1_048_576,
+    tier: 'economy',
+    tools: true,
+    reasoning: true,
+    capabilities: ['tools', 'json', 'reasoning', 'uncensored'],
+    source_url: LYBER_PRICING_URL,
+    checked_at: LYBER_CATALOG_CHECKED_AT,
+    price_version: CATALOG_PRICE_VERSION,
+    zdr_status: 'qualified',
+    zdr_source_url: LYBER_ZDR_URL,
+    pinOnly: true,
+    uncensored: true,
+  },
+  {
+    id: 'lyber/qwen4-35b-a3b-abliterated',
+    canonicalModel: 'lyber:qwen4-35b-a3b-abliterated',
+    aliases: [],
+    route: 'lyber',
+    inputCostPerMTok: 0.04,
+    outputCostPerMTok: 0.15,
+    cacheReadCostPerMTok: 0.005,
+    contextWindow: 262_144,
+    tier: 'economy',
+    tools: true,
+    reasoning: true,
+    capabilities: ['tools', 'vision', 'json', 'reasoning', 'uncensored'],
+    source_url: LYBER_PRICING_URL,
+    checked_at: LYBER_CATALOG_CHECKED_AT,
+    price_version: CATALOG_PRICE_VERSION,
+    zdr_status: 'not_qualified',
+    zdr_source_url: LYBER_QWEN4_ZDR_URL,
+    pinOnly: true,
+    uncensored: true,
+  },
+  {
+    id: 'lyber/ergo-abliterated',
+    canonicalModel: 'lyber:ergo-abliterated',
+    aliases: [],
+    route: 'lyber',
+    inputCostPerMTok: 1.1,
+    outputCostPerMTok: 3.33,
+    cacheReadCostPerMTok: 0.33,
+    contextWindow: 1_048_576,
+    tier: 'standard',
+    tools: true,
+    reasoning: true,
+    capabilities: ['tools', 'json', 'reasoning', 'uncensored'],
+    source_url: LYBER_PRICING_URL,
+    checked_at: LYBER_CATALOG_CHECKED_AT,
+    price_version: CATALOG_PRICE_VERSION,
+    zdr_status: 'pending',
+    zdr_source_url: LYBER_ERGO_ZDR_URL,
+    pinOnly: true,
+    uncensored: true,
+  },
+  {
+    id: 'lyber/hy4-abliterated',
+    canonicalModel: 'lyber:hy4-abliterated',
+    aliases: [],
+    route: 'lyber',
+    inputCostPerMTok: 1.35,
+    outputCostPerMTok: 3.75,
+    cacheReadCostPerMTok: 0.1,
+    contextWindow: 1_048_576,
+    tier: 'standard',
+    tools: true,
+    reasoning: true,
+    capabilities: ['tools', 'json', 'reasoning', 'uncensored'],
+    source_url: LYBER_PRICING_URL,
+    checked_at: LYBER_CATALOG_CHECKED_AT,
+    price_version: CATALOG_PRICE_VERSION,
+    zdr_status: 'qualified',
+    zdr_source_url: LYBER_HY4_ZDR_URL,
+    pinOnly: true,
+    uncensored: true,
+  },
+  {
+    id: 'lyber/kimi-k31-pro-abliterated',
+    canonicalModel: 'lyber:kimi-k31-pro-abliterated',
+    aliases: [],
+    route: 'lyber',
+    inputCostPerMTok: 4,
+    outputCostPerMTok: 15,
+    cacheReadCostPerMTok: 0.4,
+    contextWindow: 262_144,
+    tier: 'frontier',
+    tools: true,
+    reasoning: true,
+    capabilities: ['tools', 'json', 'reasoning', 'uncensored'],
+    source_url: LYBER_PRICING_URL,
+    checked_at: LYBER_CATALOG_CHECKED_AT,
+    price_version: CATALOG_PRICE_VERSION,
+    zdr_status: 'qualified',
+    zdr_source_url: LYBER_ZDR_URL,
+    pinOnly: true,
+    uncensored: true,
   },
 ]
 

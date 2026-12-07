@@ -27,6 +27,7 @@ import {
   OpenAIProvider,
   createOpenRouterProvider,
   createHopscotchCandidate,
+  createLyberCandidate,
   CATALOG_PRICE_VERSION,
   defaultZdrForRoute,
   costOptimized,
@@ -217,6 +218,11 @@ function buildCandidates(): { candidates: GatewayConfig['candidates']; baselineM
   if (process.env.OPENROUTER_API_KEY) {
     candidates.push({ id: 'openrouter', provider: createOpenRouterProvider({ apiKey: process.env.OPENROUTER_API_KEY }), models: claudeModels })
   }
+  // Pin-only uncensored checkpoints (Lyber): gated on BOTH `LYBER_API_KEY` and
+  // explicit `LYBER_ENABLED=1` policy approval. Even when enabled, `pinOnly: true`
+  // excludes every `lyber/*` row from `model: "auto"` selection.
+  const lyber = createLyberCandidate(process.env)
+  if (lyber) candidates.push(lyber)
   if (candidates.length > 0) {
     const baseline = candidates.some((c) => c.id === 'anthropic')
       ? 'claude-sonnet-4-5'
@@ -1500,10 +1506,10 @@ function pricingData(): PricingTableRow[] {
       if (seen.has(key)) continue
       seen.add(key)
       const routeId = (
-        ['anthropic', 'openai', 'hopscotch', 'nous', 'openrouter', 'ollama'].includes(cand.id)
+        ['anthropic', 'openai', 'hopscotch', 'nous', 'openrouter', 'lyber', 'ollama'].includes(cand.id)
           ? cand.id
           : 'anthropic'
-      ) as 'anthropic' | 'openai' | 'hopscotch' | 'nous' | 'openrouter' | 'ollama'
+      ) as 'anthropic' | 'openai' | 'hopscotch' | 'nous' | 'openrouter' | 'lyber' | 'ollama'
       const cat = findCatalogRow(m.model, routeId)
       const defZdr = defaultZdrForRoute(routeId, m.model)
       all.push({

@@ -264,6 +264,7 @@ export function clientRoutingHints(prefs: unknown): RoutingHints | undefined {
   const p = prefs as {
     providers?: unknown
     exclude_families?: unknown
+    allow_uncensored_failover?: unknown
     min_tier?: unknown
     max_tier?: unknown
     attempt_timeout_ms?: unknown
@@ -271,6 +272,7 @@ export function clientRoutingHints(prefs: unknown): RoutingHints | undefined {
   }
   const hints: RoutingHints = {}
   if (p.no_fallback === true) hints.noFallback = true
+  if (p.allow_uncensored_failover === true) hints.allowUncensoredFailover = true
   if (Array.isArray(p.providers)) {
     const providers = p.providers.filter((x): x is string => typeof x === 'string' && x.trim() !== '').map((x) => x.trim())
     if (providers.length) hints.providers = providers
