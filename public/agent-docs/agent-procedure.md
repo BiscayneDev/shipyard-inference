@@ -8,7 +8,7 @@ Gateway: `$BASE/v1` — OpenAI-compatible, plus the Anthropic Messages shape at 
 ## Current pause state (so you do not loop)
 
 - `/portal/` returns **503** — the chat portal is paused for a security update. Do not poll it.
-- Self-serve key creation is **closed**: the `/connect` page and `POST /api/keys` refuse new keys (`403`, `code: self_serve_closed`). Existing keys keep working.
+- Self-serve key creation is **open**: `/keys`, `/connect` and `POST /api/keys` mint a key in its own project with a default $5/day spend cap (over the cap: `402`, `code: project_daily_cap`). If the operator closes it, new keys get `403`, `code: self_serve_closed`; existing keys keep working.
 - Key options that do work: **wallet-signed issuance** (`GET /v1/keys/wallet/challenge` → sign → `POST /v1/keys/wallet`; `501` if this deployment disables it), or an **operator-issued key** (`POST /api/owner/keys` with an operator token and a configured project cap — see `/owner/keys` and `OWNER_KEYS.md`).
 - Keyless inference works too: the gateway answers an unauthenticated inference call with an x402 `upto` challenge you can settle directly.
 - All funding is USDC on Solana through x402. There is no invoice, subscription, or separate signup step.
@@ -106,7 +106,7 @@ Every gateway error keeps the existing `error` field for compatibility and adds 
 | 402 | `insufficient_balance` | Wallet-bound key's credit balance exhausted | `POST /v1/topup` with that key and settle the challenge |
 | 402 | `key_ceiling_reached` | Per-key, project-daily, or per-minute spend ceiling hit (`cap` field says which; `topUpUrl` when configured) | Wait for `resetsAt`, or fund/top up; zero-cost local traffic never trips it |
 | 402 | `project_daily_cap` | Project daily cap (project-caps body) | Same as above; resets 00:00 UTC |
-| 403 | `self_serve_closed` | Self-serve issuance closed | Use a wallet key or an operator-issued key |
+| 403 | `self_serve_closed` | Self-serve issuance closed by the operator | Use a wallet key or an operator-issued key |
 | 403 | `wallet_key_required` | Top-up attempted with a key that has no wallet bound | Mint a wallet key first |
 | 403 | `key_scope_violation` | Key's provider/model allow-list excludes the request | Change the request or ask for a wider key |
 | 404 | `no_channel` | `POST /v1/channels/close` with no open channel | Nothing to close |

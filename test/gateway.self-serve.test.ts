@@ -4,16 +4,25 @@ import {
   selfServeKeysOpen,
   canMintKey,
   closedPage,
+  selfServeDailyCapUsd,
+  selfServeProjectId,
   SELF_SERVE_CLOSED_BODY,
 } from '../src/gateway/self-serve.js'
 
-test('self-serve is closed unless SHIPYARD_SELF_SERVE_KEYS=on', () => {
-  assert.equal(selfServeKeysOpen({}), false)
-  assert.equal(selfServeKeysOpen({ SHIPYARD_SELF_SERVE_KEYS: '' }), false)
-  assert.equal(selfServeKeysOpen({ SHIPYARD_SELF_SERVE_KEYS: 'off' }), false)
-  assert.equal(selfServeKeysOpen({ SHIPYARD_SELF_SERVE_KEYS: 'true' }), false)
+test('self-serve is open unless SHIPYARD_SELF_SERVE_KEYS=off', () => {
+  assert.equal(selfServeKeysOpen({}), true)
+  assert.equal(selfServeKeysOpen({ SHIPYARD_SELF_SERVE_KEYS: '' }), true)
   assert.equal(selfServeKeysOpen({ SHIPYARD_SELF_SERVE_KEYS: 'on' }), true)
-  assert.equal(selfServeKeysOpen({ SHIPYARD_SELF_SERVE_KEYS: ' ON ' }), true)
+  assert.equal(selfServeKeysOpen({ SHIPYARD_SELF_SERVE_KEYS: 'off' }), false)
+  assert.equal(selfServeKeysOpen({ SHIPYARD_SELF_SERVE_KEYS: ' OFF ' }), false)
+})
+
+test('self-serve daily cap defaults to $5 and takes a positive env override', () => {
+  assert.equal(selfServeDailyCapUsd({}), 5)
+  assert.equal(selfServeDailyCapUsd({ SHIPYARD_SELF_SERVE_DAILY_CAP_USD: '2.5' }), 2.5)
+  assert.equal(selfServeDailyCapUsd({ SHIPYARD_SELF_SERVE_DAILY_CAP_USD: '0' }), 5)
+  assert.equal(selfServeDailyCapUsd({ SHIPYARD_SELF_SERVE_DAILY_CAP_USD: 'abc' }), 5)
+  assert.equal(selfServeProjectId('u_abc'), 'ss_u_abc')
 })
 
 test('open: anyone can mint', () => {

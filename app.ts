@@ -80,6 +80,10 @@ import {
   canMintKey,
   closedPage,
   SELF_SERVE_CSS,
+  selfServeDailyCapUsd,
+  selfServeProjectId,
+  SELF_SERVE_PROJECT_PREFIX,
+  newKeyUserId,
   SELF_SERVE_CLOSED_BODY,
   x402Config,
   MemoryChannelStore,
@@ -137,8 +141,9 @@ const OPERATOR_TOKENS = (process.env.SHIPYARD_OPERATOR_TOKEN ?? '')
 // fail-open); a key can still always look up its own requests.
 if (OPERATOR_TOKENS.length > 0) setRequestLookupOperatorTokens(OPERATOR_TOKENS)
 
-// Self-serve key creation is closed unless SHIPYARD_SELF_SERVE_KEYS=on.
+// Self-serve key creation is open unless SHIPYARD_SELF_SERVE_KEYS=off.
 // Closed: no new keys without the operator token; existing keys keep working.
+// Each self-serve key gets its own project with a default daily spend cap.
 const SELF_SERVE_KEYS = selfServeKeysOpen(process.env)
 
 const claudeModels = DIRECT_ANTHROPIC_MODELS
@@ -450,14 +455,13 @@ const gateway = createGatewayApp({
         store: connectionLedgerStore,
       }
     : undefined,
-  projectCaps: Object.keys(PROJECT_CAPS).length
-    ? {
-        caps: PROJECT_CAPS,
-        store: projectSpendStore,
-        topUpUrl: process.env.SHIPYARD_TOPUP_URL || undefined,
-        onPending: (p) => keepAlive(p),
-      }
-    : undefined,
+  projectCaps: {
+    caps: PROJECT_CAPS,
+    store: projectSpendStore,
+    defaultCap: { prefix: SELF_SERVE_PROJECT_PREFIX, capUsd: selfServeDailyCapUsd(process.env) },
+    topUpUrl: process.env.SHIPYARD_TOPUP_URL || undefined,
+    onPending: (p) => keepAlive(p),
+  },
   tender: gatewayTender,
   // Top-up balances accrue into the SAME ledger the tender kickbacks use.
   creditStore: tenderCreditStore,
@@ -608,7 +612,7 @@ ${navHtml('keys')}
 <span class="pill ss"><span class="blip"></span> developers · self-serve</span>
 <span class="pill cl"><span class="blip"></span> developers · opening soon</span>
 <h1>Shipyard API keys</h1>
-<p class="sub ss">Create a key in one click, then add, rename, or revoke keys whenever you need to. Works with any OpenAI or Anthropic SDK. No signup.</p>
+<p class="sub ss">Create a key in one click, then add, rename, or revoke keys whenever you need to. Works with any OpenAI or Anthropic SDK. No signup. Each new key starts with a $5/day spend limit.</p>
 <p class="sub cl">Self-serve keys aren't open yet. We're opening Shipyard to developers soon.</p>
 
 <div id="start" class="card hero">
@@ -1897,7 +1901,13 @@ app.post('/api/keys', async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { wallet?: unknown; label?: unknown }
   const wallet = typeof body.wallet === 'string' && body.wallet.trim() ? body.wallet.trim() : undefined
   const label = typeof body.label === 'string' ? body.label.slice(0, 64) : undefined
-  const { key, account } = await keyStore.issue({ wallet, label }, Date.now())
+  // Self-serve (no operator token): the key gets its own capped project.
+  const viaOperator = canMintKey({ open: false, operatorTokens: OPERATOR_TOKENS, authHeader: c.req.header('authorization') })
+  const userId = newKeyUserId()
+  const { key, account } = await keyStore.issue(
+    viaOperator ? { wallet, label } : { wallet, label, userId, projectId: selfServeProjectId(userId) },
+    Date.now(),
+  )
   return c.json({
     key,
     userId: account.userId,

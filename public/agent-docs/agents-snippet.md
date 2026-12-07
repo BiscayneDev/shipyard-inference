@@ -18,7 +18,8 @@ Prices: https://shipyard-inference.vercel.app/pricing.md
 ```
 
 Pause state: `/portal/` is 503 (paused), and self-serve key creation at
-`/connect` / `POST /api/keys` is closed. Existing keys work; wallet-signed
+`/keys` / `POST /api/keys` is open ($5/day default cap per new key; `403`
+if the operator closes it). Wallet-signed
 keys (`POST /v1/keys/wallet`, 501 when disabled) and operator-issued keys
 (`POST /api/owner/keys`) are the available paths. Do not poll the portal.
 
