@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Integrations · Shipyard Inference</title>
+<meta name="description" content="Point your coding agent, SDK or framework at Shipyard Inference. Anything that takes an OpenAI-compatible base URL works."/>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg"/>
+<link rel="preconnect" href="https://fonts.googleapis.com"/><link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;1,400&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<style>
+:root{--bg:#050a18;--panel:#0a1226;--line:#16223a;--line2:#22345a;--fg:#e8eef6;--muted:#8fa3bd;--term:#6b9ce0;--serif:"Playfair Display",Georgia,serif;--mono:"JetBrains Mono",ui-monospace,Menlo,monospace;--sans:"Inter",system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.65 var(--sans);-webkit-font-smoothing:antialiased}
+.wrap{max-width:960px;margin:0 auto;padding:0 26px 70px}
+.tnav{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:22px 0;border-bottom:1px solid var(--line);margin-bottom:44px}
+.brand{font:500 13px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--fg);text-decoration:none}
+.lnk{display:flex;gap:20px;flex-wrap:wrap}.lnk a{color:var(--muted);text-decoration:none;font:12px var(--mono);letter-spacing:.08em}.lnk a:hover,.lnk a.here{color:var(--term)}
+h1{font:600 clamp(32px,4.8vw,52px)/1.1 var(--serif);margin:0 0 14px}h1 em{color:var(--term);font-weight:400}
+.sub{color:var(--muted);max-width:640px;margin:0 0 30px}
+h2{font:600 26px var(--serif);margin:44px 0 4px}.note{color:var(--muted);font-size:14px;margin:0 0 16px}
+code{font-family:var(--mono);color:var(--term);font-size:.9em}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;align-items:start}@media(max-width:720px){.grid{grid-template-columns:1fr}}
+.tool{background:rgba(10,18,38,.6);border:1px solid var(--line);border-radius:14px}
+.tool:target{border-color:var(--term)}
+summary{list-style:none;cursor:pointer;padding:16px 20px;display:block}summary::-webkit-details-marker{display:none}
+.tn{display:block;font:600 17px var(--sans)}.th{display:block;color:var(--muted);font-size:14px;margin-top:4px}
+summary::after{content:"show setup ▾";display:block;margin-top:10px;font:11px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--term)}
+details[open] summary::after{content:"hide ▴"}
+pre{margin:0;padding:14px 20px 18px;border-top:1px solid var(--line);overflow:auto;font:12.5px/1.7 var(--mono);color:#d7e2f0}
+.conf{background:#081022;border:1px solid var(--line2);border-radius:15px;overflow:hidden;max-width:520px;margin:6px 0 0}
+.conf .hd{display:flex;justify-content:space-between;padding:11px 18px;font:10.5px var(--mono);letter-spacing:.18em;text-transform:uppercase;color:var(--muted);border-bottom:1px solid var(--line)}
+.conf .hd b{color:#86d6a8;font-weight:500}
+.conf .r{display:grid;grid-template-columns:110px 1fr;gap:12px;padding:12px 18px;font:12.5px var(--mono);border-bottom:1px solid var(--line)}.conf .r:last-child{border:0}.conf .r span:first-child{color:var(--muted)}
+.conf .r span:last-child{word-break:break-all}
+.box{border:1px solid var(--line);border-radius:14px;padding:20px 24px;margin-top:44px;background:rgba(10,18,38,.45)}
+.box h3{font:600 20px var(--serif);margin:0 0 6px}.box p{color:var(--muted);margin:0 0 6px;font-size:15px}
+a{color:var(--term)}.cl{display:none}body.closed .cl{display:block}body.closed .ss{display:none!important}footer{border-top:1px solid var(--line);margin-top:50px;padding-top:20px;color:var(--muted);font-size:13px}
+</style></head><body><div class="wrap">
+<header class="tnav"><a class="brand" href="/">shipyard · inference</a><nav class="lnk"><a href="/">home</a><a href="/pricing">pricing</a><a class="here" href="/integrations">integrations</a><a href="/docs">docs</a><a href="/manifesto">manifesto</a></nav></header>
+<h1>Connect your agent to <em>Shipyard.</em></h1>
+<p class="sub">If a tool takes an OpenAI-compatible base URL, it works. Set the URL, set your key, set the model to <code>auto</code> and let the gateway pick.</p>
+<div class="conf"><div class="hd"><span>Provider config</span><b>● connected</b></div>
+<div class="r"><span>Provider</span><span>Custom (OpenAI-compatible)</span></div>
+<div class="r"><span>Base URL</span><span>https://inference.openshipyard.xyz/v1</span></div>
+<div class="r"><span>API key</span><span>sk-••••••••••••</span></div>
+<div class="r"><span>Model</span><span>auto</span></div></div>
+<h2>Coding agents</h2><p class="note">Terminal and editor agents. Point each at the gateway and pick <code>auto</code>.</p><div class="grid"><div class="tool" id="hermes"><details><summary><span class="tn">Hermes Agent</span><span class="th">Set a custom endpoint in <code>~/.hermes/config.yaml</code>.</span></summary><pre>model:
+  default: auto
+  provider: custom
+  base_url: https://inference.openshipyard.xyz/v1
+  key_env: SHIPYARD_API_KEY
+
+# then: export SHIPYARD_API_KEY=&lt;your Shipyard key&gt;
+# hermes chat</pre></details></div><div class="tool" id="opencode"><details><summary><span class="tn">OpenCode</span><span class="th">Add a provider in <code>opencode.json</code> with the OpenAI-compatible package.</span></summary><pre>{
+  &quot;$schema&quot;: &quot;https://opencode.ai/config.json&quot;,
+  &quot;provider&quot;: {
+    &quot;shipyard&quot;: {
+      &quot;npm&quot;: &quot;@ai-sdk/openai-compatible&quot;,
+      &quot;name&quot;: &quot;Shipyard&quot;,
+      &quot;options&quot;: {
+        &quot;baseURL&quot;: &quot;https://inference.openshipyard.xyz/v1&quot;,
+        &quot;apiKey&quot;: &quot;{env:SHIPYARD_API_KEY}&quot;
+      },
+      &quot;models&quot;: { &quot;auto&quot;: { &quot;name&quot;: &quot;Shipyard auto&quot; } }
+    }
+  }
+}
+// then: opencode run -m shipyard/auto &quot;hello&quot;</pre></details></div><div class="tool" id="cline"><details><summary><span class="tn">Cline</span><span class="th">Provider: OpenAI Compatible. Set the base URL, key and model.</span></summary><pre># Settings panel
+API Provider: OpenAI Compatible
+Base URL: https://inference.openshipyard.xyz/v1
+API Key: your Shipyard key
+Model ID: auto
+
+# Or from the CLI
+cline auth -p openai -b https://inference.openshipyard.xyz/v1 -k $SHIPYARD_API_KEY -m auto</pre></details></div><div class="tool" id="aider"><details><summary><span class="tn">Aider</span><span class="th">Two env vars, then prefix the model with <code>openai/</code>.</span></summary><pre>export OPENAI_API_BASE=https://inference.openshipyard.xyz/v1
+export OPENAI_API_KEY=$SHIPYARD_API_KEY
+aider --model openai/auto</pre></details></div><div class="tool" id="continue"><details><summary><span class="tn">Continue</span><span class="th">Add an openai provider with <code>apiBase</code> in your config.</span></summary><pre>models:
+  - name: Shipyard auto
+    provider: openai
+    model: auto
+    apiBase: https://inference.openshipyard.xyz/v1
+    apiKey: &lt;your Shipyard key&gt;</pre></details></div><div class="tool" id="claude-code"><details><summary><span class="tn">Claude Code</span><span class="th">The gateway serves <code>/v1/messages</code>, so two env vars do it. Claude Code may warn that it does not know the model <code>auto</code>. It still works.</span></summary><pre>export ANTHROPIC_BASE_URL=https://inference.openshipyard.xyz
+export ANTHROPIC_API_KEY=$SHIPYARD_API_KEY</pre></details></div></div><h2>SDKs</h2><p class="note">Same two settings in code.</p><div class="grid"><div class="tool" id="openai-python"><details><summary><span class="tn">OpenAI Python</span><span class="th">Pass <code>base_url</code> to the client.</span></summary><pre>from openai import OpenAI
+
+client = OpenAI(
+    base_url=&quot;https://inference.openshipyard.xyz/v1&quot;,
+    api_key=os.environ[&quot;SHIPYARD_API_KEY&quot;],
+)
+res = client.chat.completions.create(
+    model=&quot;auto&quot;,
+    messages=[{&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: &quot;hello&quot;}],
+)</pre></details></div><div class="tool" id="openai-node"><details><summary><span class="tn">OpenAI Node</span><span class="th">Pass <code>baseURL</code> to the client.</span></summary><pre>import OpenAI from &#x27;openai&#x27;
+
+const client = new OpenAI({
+  baseURL: &#x27;https://inference.openshipyard.xyz/v1&#x27;,
+  apiKey: process.env.SHIPYARD_API_KEY,
+})
+const res = await client.chat.completions.create({
+  model: &#x27;auto&#x27;,
+  messages: [{ role: &#x27;user&#x27;, content: &#x27;hello&#x27; }],
+})</pre></details></div><div class="tool" id="vercel-ai-sdk"><details><summary><span class="tn">Vercel AI SDK</span><span class="th">Use <code>createOpenAICompatible</code>.</span></summary><pre>import { createOpenAICompatible } from &#x27;@ai-sdk/openai-compatible&#x27;
+import { generateText } from &#x27;ai&#x27;
+
+const shipyard = createOpenAICompatible({
+  name: &#x27;shipyard&#x27;,
+  baseURL: &#x27;https://inference.openshipyard.xyz/v1&#x27;,
+  apiKey: process.env.SHIPYARD_API_KEY,
+})
+const { text } = await generateText({
+  model: shipyard(&#x27;auto&#x27;),
+  prompt: &#x27;hello&#x27;,
+})</pre></details></div></div><h2>Frameworks</h2><p class="note">Chat models only.</p><div class="grid"><div class="tool" id="langchain"><details><summary><span class="tn">LangChain</span><span class="th"><code>ChatOpenAI</code> takes a <code>base_url</code>.</span></summary><pre>from langchain_openai import ChatOpenAI
+
+llm = ChatOpenAI(
+    base_url=&quot;https://inference.openshipyard.xyz/v1&quot;,
+    api_key=os.environ[&quot;SHIPYARD_API_KEY&quot;],
+    model=&quot;auto&quot;,
+)</pre></details></div></div>
+<div class="box" id="no-key"><h3>Need a key?</h3>
+<p class="ss">Create one at <a href="/keys">/keys</a>. One click, no sign-up: the key is your login. New keys start with a $5/day spend limit. Use it as the API key in any setup above.</p>
+<p class="cl">Self-serve keys on <a href="/keys">/keys</a> are paused for now. If you have a Solana wallet you can mint a key by signing a message: the steps are in <a href="/connect.md">connect.md</a>. Otherwise keys are issued by hand. Or run the gateway yourself with your own provider keys, see the <a href="https://github.com/BiscayneDev/shipyard-inference#readme" rel="noopener">readme</a>.</p></div>
+<div class="box"><h3>Don't see your tool?</h3><p>Any client with a base URL field uses the same three values. The <a href="/docs/quickstart">quickstart</a> has a curl example, and <a href="/v1/models">/v1/models</a> lists what the gateway serves.</p><p>The gateway speaks chat completions and the Anthropic messages format. It does not serve the Responses API or embeddings, so tools that need those won't work yet.</p></div>
+<footer>shipyard · inference · Fair winds and a following sea.</footer>
+</div></body></html>
