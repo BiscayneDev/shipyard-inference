@@ -75,6 +75,12 @@ export interface RoutingHints {
    * stale preference never takes an app down.
    */
   providers?: string[]
+  /**
+   * Model-family blocklist for cross-model adversarial critique (e.g. `['claude']`).
+   * Excludes models belonging to those families whenever at least one capable model
+   * from another family is available; gracefully falls back if the pool would be empty.
+   */
+  excludeFamilies?: string[]
   /** Client floor on the auto-tier decision: the effective tier is never below this. */
   minTier?: 'economy' | 'standard' | 'frontier'
   /** Client cap on the auto-tier decision: the effective tier is never above this. */

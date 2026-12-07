@@ -105,3 +105,5 @@ export type {
   RoutingHealth,
   ProviderHealthRow,
 } from './operator/types.js'
+
+export { inferModelFamily, type ModelFamily } from './router/capabilities.js'

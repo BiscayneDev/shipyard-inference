@@ -1,6 +1,6 @@
 import type { LLMChatParams } from '../types.js'
 import type { ModelMetadata, ProviderCandidate } from './candidates.js'
-import { isCapable } from './capabilities.js'
+import { inferModelFamily, isCapable } from './capabilities.js'
 import { estimateInputTokens } from './estimate.js'
 import { resolveModelMetadata } from './pricing.js'
 
@@ -106,6 +106,16 @@ function capableDecisions(ctx: RoutingContext): RoutingDecision[] {
     }
   }
 
+  const exclude = params.routingHints?.excludeFamilies
+  if (exclude && exclude.length > 0 && out.length > 0) {
+    const blocked = new Set(exclude.map((f) => f.trim().toLowerCase()).filter(Boolean))
+    if (blocked.size > 0) {
+      const distinct = out.filter(
+        (d) => !blocked.has(inferModelFamily(d.model ?? d.meta?.model ?? '')),
+      )
+      if (distinct.length > 0) return distinct
+    }
+  }
   return out
 }
 

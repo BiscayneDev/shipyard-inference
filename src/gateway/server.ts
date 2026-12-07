@@ -261,12 +261,25 @@ export function keyScopeViolation(
  */
 export function clientRoutingHints(prefs: unknown): RoutingHints | undefined {
   if (!prefs || typeof prefs !== 'object') return undefined
-  const p = prefs as { providers?: unknown; min_tier?: unknown; max_tier?: unknown; attempt_timeout_ms?: unknown; no_fallback?: unknown }
+  const p = prefs as {
+    providers?: unknown
+    exclude_families?: unknown
+    min_tier?: unknown
+    max_tier?: unknown
+    attempt_timeout_ms?: unknown
+    no_fallback?: unknown
+  }
   const hints: RoutingHints = {}
   if (p.no_fallback === true) hints.noFallback = true
   if (Array.isArray(p.providers)) {
     const providers = p.providers.filter((x): x is string => typeof x === 'string' && x.trim() !== '').map((x) => x.trim())
     if (providers.length) hints.providers = providers
+  }
+  if (Array.isArray(p.exclude_families)) {
+    const families = p.exclude_families
+      .filter((x): x is string => typeof x === 'string' && x.trim() !== '')
+      .map((x) => x.trim().toLowerCase())
+    if (families.length) hints.excludeFamilies = families
   }
   if (typeof p.attempt_timeout_ms === 'number' && Number.isFinite(p.attempt_timeout_ms) && p.attempt_timeout_ms >= 1000 && p.attempt_timeout_ms <= 60000) hints.attemptTimeoutMs = Math.floor(p.attempt_timeout_ms)
   if (typeof p.min_tier === 'string' && TIERS.has(p.min_tier)) hints.minTier = p.min_tier as RoutingHints['minTier']
