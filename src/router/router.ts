@@ -11,7 +11,7 @@ import { TIER_RANK } from './candidates.js'
 import type { AutoTierResult, TierDecision } from './jev-tier.js'
 import { inferTier } from './auto-tier.js'
 import type { CacheStore } from './cache.js'
-import { cacheKey } from './cache.js'
+import { cacheKey, cacheScope } from './cache.js'
 import { responseToStream } from '../stream.js'
 import type { CompressionTransform } from './compress.js'
 import {
@@ -214,10 +214,16 @@ export class Router implements LLMProvider {
     return this._video
   }
 
-  async chat(params: LLMChatParams, opts?: LLMStreamOptions): Promise<LLMResponse> {
+  private async prepareChat(params: LLMChatParams) {
+    const scope = this.opts.cache && this.opts.compress ? cacheScope(params) : undefined
     const compressed = this.opts.compress ? await this.opts.compress(params) : params
+    // A transform dropping identity or changing routing constraints must bypass both cache paths.
+    const eligible = this.opts.cache && (scope === undefined || scope === cacheScope(compressed))
+    return { compressed, key: eligible ? cacheKey(compressed) : undefined }
+  }
 
-    const key = this.opts.cache ? cacheKey(compressed) : undefined
+  async chat(params: LLMChatParams, opts?: LLMStreamOptions): Promise<LLMResponse> {
+    const { compressed, key } = await this.prepareChat(params)
     if (this.opts.cache && key) {
       const hit = await this.opts.cache.get(compressed)
       if (hit) {
@@ -358,9 +364,7 @@ export class Router implements LLMProvider {
     params: LLMChatParams,
     opts?: LLMStreamOptions,
   ): AsyncIterable<LLMStreamEvent> {
-    const compressed = this.opts.compress ? await this.opts.compress(params) : params
-
-    const key = this.opts.cache ? cacheKey(compressed) : undefined
+    const { compressed, key } = await this.prepareChat(params)
     if (this.opts.cache && key) {
       const hit = await this.opts.cache.get(compressed)
       if (hit) {

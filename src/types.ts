@@ -127,8 +127,8 @@ export interface LLMChatParams {
   routingHints?: RoutingHints
   /**
    * Free-form per-request metadata for telemetry tagging (e.g. `{ userId }` to
-   * attribute cost/savings per end user). Read only by `Router`'s usage
-   * recorder; ignored by leaf providers.
+   * attribute cost/savings per end user). Built-in response caches also partition by trusted
+   * tenantId, projectId, apiKeyId and userId. Unscoped requests share a partition.
    */
   metadata?: {
     userId?: string
