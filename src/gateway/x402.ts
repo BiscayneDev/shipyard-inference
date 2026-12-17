@@ -15,10 +15,9 @@
 //   4. marks the transaction consumed so one payment serves one request.
 //
 // Money safety: every served request requires a freshly signed transfer that
-// the gateway itself submits — the signed bytes are the money. Consumed
-// signatures are tracked in-memory per instance (serverless cold starts and
-// multi-instance replays are a documented v1 limitation; the upgrade path is a
-// Supabase receipts table).
+// the gateway itself submits — the signed bytes are the money. Both protocols
+// claim identical bytes once, using shared storage when configured or an
+// instance-local fence for standalone use.
 
 import { randomBytes, createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -60,6 +59,9 @@ export interface X402Config {
   usdcMint?: string
   /** Underlying RPC transport override (tests). */
   fetch?: typeof fetch
+  mppDisabled?: boolean
+  /** Atomic cross-instance claim, shared by exact MPP and x402. */
+  consumeOnce?: (key: string) => Promise<boolean>
   /** How long to poll for confirmation before giving up. Default 45s. */
   confirmTimeoutMs?: number
 }
@@ -169,6 +171,7 @@ export function buildChallenge(cfg: X402Config, resource: string): X402Challenge
 export interface X402VerifyResult {
   ok: boolean
   error?: string
+  failure?: 'consumed' | 'unavailable'
   /** Payer wallet (owner of the funding token account), for attribution. */
   payer?: string
   /** Confirmed on-chain signature. */
@@ -180,7 +183,7 @@ export interface X402VerifyResult {
 interface RpcTokenBalance {
   owner?: string
   mint: string
-  uiTokenAmount: { uiAmount: number | null }
+  uiTokenAmount: { uiAmount: number | null; amount?: string; decimals?: number }
 }
 
 async function rpc<T>(cfg: X402Config, method: string, params: unknown[]): Promise<T> {
@@ -216,41 +219,49 @@ export async function verifyX402Payment(cfg: X402Config, paymentHeader: string):
   } catch {
     return { ok: false, error: 'X-PAYMENT is not valid base64 JSON' }
   }
-  const txBase64 = payload.payload?.transaction
+  const txBase64 = payload?.payload?.transaction
   if (typeof txBase64 !== 'string' || !txBase64) {
     return { ok: false, error: 'X-PAYMENT contained no signed transaction' }
   }
 
-  const txHash = createHash('sha256').update(txBase64).digest('hex')
+  const amount = Number(atomicFor(cfg))
+  if (!Number.isSafeInteger(amount) || amount < 1) return {ok:false,failure:'unavailable',error:'Invalid exact price'}
+  const bytes = Buffer.from(txBase64, 'base64')
+  if (!bytes.length || bytes.length > 1232 || bytes.toString('base64') !== txBase64) {
+    return { ok: false, error: 'Invalid transaction encoding or size' }
+  }
+  const txHash = createHash('sha256').update(bytes).digest('hex')
   pruneConsumed()
   if (consumed.has(txHash)) {
-    return { ok: false, error: 'payment already consumed for a previous request' }
+    return { ok: false, failure:'consumed', error: 'payment already consumed for a previous request' }
   }
 
-  // Submit on-chain. A client-retry of a header we already submitted fails
-  // here — that's the natural replay guard — and is handled below by checking
-  // whether the on-chain credit exists for THIS tx hash before rejecting.
-  // skipPreflight: the transaction is already signed and fee-prefunded by the
-  // client; simulation only adds latency and false negatives (e.g. a blockhash
-  // aging out during simulation on fast local chains).
+  // Claim synchronously before the first RPC. Keep ambiguous submissions
+  // fenced as well. Durable cross-instance deduplication requires a shared store.
+  if (cfg.consumeOnce) {
+    try {
+      if (await cfg.consumeOnce('exact:' + txHash) !== true) return {ok:false,failure:'consumed',error:'payment already consumed'}
+    } catch {
+      return {ok:false,failure:'unavailable',error:'Payment claim unavailable'}
+    }
+  } else {
+    consumed.set(txHash, Date.now())
+  }
+
+  // A timeout can follow a successful submission. Do not invite repayment.
   let signature: string
   try {
     signature = await rpc<string>(cfg, 'sendTransaction', [
       txBase64,
       { encoding: 'base64', skipPreflight: true },
     ])
-  } catch (err) {
-    // A re-delivery of a proof we already submitted lands here — the client
-    // can't resubmit the same bytes either (idempotent at the node). Surface
-    // the real cause; the 402 retry loop's fresh nonce handles recovery.
-    return {
-      ok: false,
-      error: `submitting payment transaction failed: ${err instanceof Error ? err.message : String(err)}`,
-    }
+  } catch {
+    return { ok: false, failure: 'unavailable', error: 'Payment submission unknown' }
   }
 
   // Wait for confirmation. getSignatureStatuses' result is `{context, value}` —
   // the statuses array lives under `value`.
+  if (typeof signature !== 'string' || !signature.trim()) return { ok: false, failure: 'unavailable', error: 'Payment submission failed' }
   const deadline = Date.now() + (cfg.confirmTimeoutMs ?? 45_000)
   let confirmed = false
   while (Date.now() < deadline) {
@@ -267,7 +278,7 @@ export async function verifyX402Payment(cfg: X402Config, paymentHeader: string):
     }
     await new Promise((r) => setTimeout(r, 1_500))
   }
-  if (!confirmed) return { ok: false, error: 'payment transaction not confirmed in time' }
+  if (!confirmed) return { ok: false, failure: 'unavailable', error: 'payment transaction not confirmed in time' }
 
   // Credit check: treasury's USDC balance delta covers the price. Balance
   // deltas (not instruction parsing) so transfer/transferChecked both pass.
@@ -277,16 +288,25 @@ export async function verifyX402Payment(cfg: X402Config, paymentHeader: string):
     'getTransaction',
     [signature, { commitment: 'confirmed', maxSupportedTransactionVersion: 0, encoding: 'jsonParsed' }],
   ).catch(() => null)
-  if (!tx || tx.meta?.err) return { ok: false, error: 'payment transaction not found on-chain' }
+  if (!tx?.meta || tx.meta.err !== null || !Array.isArray(tx.meta.preTokenBalances) || !Array.isArray(tx.meta.postTokenBalances)) return { ok: false, failure: 'unavailable', error: 'payment transaction not found on-chain' }
 
   const owned = (b: RpcTokenBalance): boolean => b.owner === cfg.treasury && b.mint === mint
-  const sum = (balances: RpcTokenBalance[] | undefined): number =>
-    (balances ?? []).filter(owned).reduce((acc, b) => acc + (b.uiTokenAmount.uiAmount ?? 0), 0)
-  const delta = sum(tx.meta?.postTokenBalances) - sum(tx.meta?.preTokenBalances)
-
-  const price = cfg.priceUsdc
-  if (!(delta + 1e-6 >= price)) {
-    return { ok: false, error: `payment credited ${delta} USDC to treasury, expected >= ${price}` }
+  // Use integer base units from Solana. Accept a numeric UI fallback for legacy fixtures.
+  const sum = (balances: RpcTokenBalance[]): bigint => balances.filter(owned).reduce((total, b) => {
+    const {amount, decimals, uiAmount} = b.uiTokenAmount
+    if (amount !== undefined && decimals === 6 && /^\d+$/.test(amount)) return total + BigInt(amount)
+    const units = typeof uiAmount === 'number' ? Math.round(uiAmount * 1e6) : NaN
+    if (amount !== undefined || !Number.isSafeInteger(units) || units < 0 || units / 1e6 !== uiAmount) throw Error()
+    return total + BigInt(units)
+  }, 0n)
+  let delta: number
+  try {
+    delta = Number(sum(tx.meta.postTokenBalances) - sum(tx.meta.preTokenBalances))
+  } catch {
+    return { ok:false, failure:'unavailable', error:'Invalid treasury balances' }
+  }
+  if (!Number.isSafeInteger(delta) || delta < amount) {
+    return { ok: false, failure:'unavailable', error: 'Payment credited insufficient USDC to treasury' }
   }
 
   // Payer = owner of the funding (pre) token account that isn't the treasury.
@@ -294,6 +314,5 @@ export async function verifyX402Payment(cfg: X402Config, paymentHeader: string):
     tx.meta?.preTokenBalances?.find((b) => b.owner && b.owner !== cfg.treasury && b.mint === mint)?.owner ??
     undefined
 
-  consumed.set(txHash, Date.now())
-  return { ok: true, payer, signature, amountUsdc: delta }
+  return { ok: true, payer, signature, amountUsdc: delta / 1e6 }
 }
