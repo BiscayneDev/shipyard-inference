@@ -104,7 +104,7 @@ import {
 // uses (dist/gateway/index.js → server.js → requests.js), so setting the tokens
 // here closes the loop for the deployed appliance.
 import { setRequestLookupOperatorTokens } from './dist/gateway/requests.js'
-import { buildMppOpenApiPaymentInfo, resolveMppSecret } from './dist/gateway/mpp.js'
+import { buildMppOpenApiPaymentInfo, mppChargeConfig } from './dist/gateway/mpp.js'
 // Landing page HTML, generated from public/index.html by scripts/build-web.mjs.
 import { LANDING_HTML } from './landing.generated.js'
 // Manifesto page HTML, generated from public/manifesto.html by scripts/build-web.mjs.
@@ -431,7 +431,7 @@ const onceStore = process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_KEY
 const x402Cfg = x402Config(process.env)
 // When both payment formats are active, claim the same proof across both
 // formats and all replicas before submitting it to Solana.
-if (x402Cfg && resolveMppSecret(x402Cfg)) {
+if (x402Cfg && mppChargeConfig(x402Cfg)) {
   if (!onceStore) x402Cfg.mppDisabled = true
   else x402Cfg.consumeOnce = key => onceStore.consumeOnce(key, Date.now() + 3_600_000)
 }
@@ -1980,13 +1980,27 @@ app.get('/advertise', (c) => c.html(ADVERTISE_HTML))
 // /compare, /docs/quickstart, /robots.txt, /sitemap.xml, /openapi.json.
 // Registered before the operator mount so its catch-all cannot swallow them.
 // Bodies and content types come from agent-docs.generated.ts (build:web).
+const mppOffer = mppChargeConfig(x402Cfg)
 for (const [docPath, doc] of Object.entries(AGENT_DOCS)) {
-  if (docPath === '/openapi.json' && x402Cfg && resolveMppSecret(x402Cfg)) {
+  if (docPath === '/openapi.json' && mppOffer) {
     const spec = JSON.parse(doc.body)
-    const info = buildMppOpenApiPaymentInfo(x402Cfg)
+    const metered = x402Cfg?.scheme === 'upto'
+    const info = buildMppOpenApiPaymentInfo(mppOffer, metered
+      ? 'Separate flat USDC charge. Send Accept-Payment: solana/charge on both requests. Default x402 remains metered.'
+      : undefined)
     for (const path of ['/v1/chat/completions', '/v1/responses', '/v1/messages']) {
       const operation = spec.paths?.[path]?.post
-      if (operation) operation['x-payment-info'] = info
+      if (!operation) continue
+      operation['x-payment-info'] = info
+      if (metered) {
+        operation.description = (path === '/v1/responses' ? 'Non-streaming text input only. ' : '') + info.offers[0].description
+        operation.responses['402'].description = 'Default x402 upto, or a Payment challenge only for explicit solana/charge requests.'
+        operation.parameters ??= []
+        operation.parameters.push({
+          name: 'Accept-Payment', in: 'header', required: false, schema: { type: 'string', enum: ['solana/charge'] },
+          description: 'Opt in to the independent exact offer on both the challenge and credential requests.',
+        })
+      }
     }
     app.get(docPath, c => c.json(spec, 200, { 'cache-control': 'public, max-age=300' }))
     continue

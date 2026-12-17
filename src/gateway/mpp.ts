@@ -61,6 +61,22 @@ export function resolveMppSecret(cfg?: X402Config, env: Record<string, string | 
   return raw && Buffer.byteLength(raw) >= 32 ? raw : undefined
 }
 
+// The metered operator key is never part of an MPP charge. Hosted instances
+// must provide a durable claim store before advertising the separate price.
+export function mppChargeConfig(cfg?: X402Config): X402Config | undefined {
+  if (!cfg) return undefined
+  const priceUsdc = cfg.scheme === 'upto' ? cfg.mppPriceUsdc : cfg.priceUsdc
+  if (!priceUsdc || priceUsdc <= 0) return undefined
+  const units = Math.round(priceUsdc * 1e6)
+  if (!Number.isSafeInteger(units) || units / 1e6 !== priceUsdc) return undefined
+  const exact: X402Config = cfg.scheme === 'upto'
+    ? { scheme:'exact', priceUsdc, network:cfg.network, treasury:cfg.treasury, usdcMint:cfg.usdcMint,
+        rpcUrl:cfg.rpcUrl, fetch:cfg.fetch, confirmTimeoutMs:cfg.confirmTimeoutMs,
+        consumeOnce:cfg.consumeOnce, mppDisabled:cfg.mppDisabled }
+    : cfg
+  return resolveMppSecret(exact) ? exact : undefined
+}
+
 export function resolveMppRealm(requestUrl?: string, env: Record<string, string | undefined> = process.env): string {
   const configured = env.MPP_REALM?.trim()
   if (configured && /^[a-z0-9._:-]+$/i.test(configured)) return configured

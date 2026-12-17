@@ -610,3 +610,70 @@ test('Provider failure after charge retains settlement receipt',async()=>{
   assert.ok(result.headers.get('payment-receipt'))
   assert.match(result.headers.get('cache-control') ?? '',/no-store/)
 })
+
+const selectCharge = {'Accept-Payment':'solana/charge'}
+const metered = () => ({
+  scheme: 'upto' as const, perTokenUsdc: 0.000001, operatorSecret: Keypair.generate().secretKey,
+  priceUsdc: 0.001, mppPriceUsdc: 0.000501,
+})
+
+test('Metered gateway preserves ordinary x402 and requires separate MPP pricing and explicit negotiation', async () => {
+  const { app } = buildDualStackGateway(metered())
+  for (const headers of [{}, {'Accept-Payment':'*/*'}]) {
+    const res = await send(app,headers)
+    assert.equal(res.status,402)
+    assert.equal(res.headers.get('www-authenticate'), null)
+    const [offer] = decodePaymentRequiredHeader(res.headers.get('payment-required')!).accepts
+    assert.equal(offer.scheme,'upto')
+    assert.equal(offer.amount,'1000')
+  }
+  for (const mppPriceUsdc of [undefined, -1, 0, 0.0000001, NaN]) {
+    const disabled=buildDualStackGateway({...metered(),mppPriceUsdc}).app
+    assert.equal((await send(disabled,selectCharge)).status,400)
+  }
+  const probe=await send(app,selectCharge)
+  assert.equal(probe.status,402)
+  assert.ok(probe.headers.get('www-authenticate'))
+  assert.equal(probe.headers.get('payment-required'),null)
+  assert.equal((await probe.json()).accepts,undefined)
+})
+
+interop('Metered MPP requires the same selection on retry and uses the independent price and shared claim', async () => {
+  const claims = new Set<string>()
+  const cfg = {...metered(),fetch:mockRpc(0.000501),consumeOnce:async (k:string) => {
+    if (claims.has(k)) return false
+    claims.add(k)
+    return true
+  }}
+  const {app,payments} = buildDualStackGateway(cfg)
+  const challenge=mppx.Challenge.fromResponse(await send(app,selectCharge))
+  assert.equal(solanaMpp.charge.schema.request.parse(challenge.request).amount,'501')
+  const authorization=mppx.Credential.serialize({challenge,payload:{type:'transaction',transaction:nextSignedTxBase64()}})
+  assert.equal((await send(app,{authorization})).status,400)
+  assert.equal((await send(app,{...selectCharge,'x-payment':paymentPair()['x-payment']})).status,400)
+  assert.equal(claims.size,0)
+  const headers={...selectCharge,authorization}
+  const result=await send(app,headers)
+  assert.equal(result.status,200)
+  assert.equal(mppx.Receipt.fromResponse(result).status,'success')
+  assert.equal(payments.length,1)
+  assert.equal(payments[0].amountUsdc,0.000501)
+  assert.equal((await send(buildDualStackGateway(cfg).app,headers)).status,409)
+  assert.equal(claims.size,1)
+})
+
+test('Supabase claim store validates the returned key and duplicate result',async()=>{
+  const {SupabaseOAuthStore}=await import('../src/gateway/oauth.js')
+  const results:unknown[]=[[{k:'exact:test'}],[],[{k:'other'}],{length:1}]
+  const store=new SupabaseOAuthStore({url:'https://example.invalid',key:'fixture',fetch:async(url,init)=>{
+    assert.equal(url,'https://example.invalid/rest/v1/shipyard_oauth_once')
+    assert.equal(new Headers(init?.headers).get('prefer'),'resolution=ignore-duplicates,return=representation')
+    assert.deepEqual(JSON.parse(String(init?.body)),{k:'exact:test',expires_at:1234})
+    return Response.json(results.shift())
+  }})
+  const claim=()=>store.consumeOnce('exact:test',1234)
+  assert.equal(await claim(),true)
+  assert.equal(await claim(),false)
+  await assert.rejects(claim,/Invalid atomic claim/)
+  await assert.rejects(claim,/Invalid atomic claim/)
+})

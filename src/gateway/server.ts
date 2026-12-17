@@ -45,6 +45,7 @@ import {
   parseMppCredentialFromHeaders,
   resolveMppRealm,
   resolveMppSecret,
+  mppChargeConfig,
   verifyMppCredentialForX402,
 } from './mpp.js'
 import { encodePaymentRequiredHeader, encodePaymentResponseHeader } from '@x402/core/http'
@@ -549,9 +550,15 @@ async function authOrPayment(config: GatewayConfig, c: Context, authHeader = c.r
     // Empty key lists disable auth only on gateways without billing.
     if (!config.x402 || (auth.ok && (auth.account || config.apiKeys?.length))) return auth
   }
-  const x402 = config.x402
-  if (!x402) return {ok:false}
-  const secretKey = resource === '/v1/decisions' ? undefined : resolveMppSecret(x402)
+  const base = config.x402
+  if (!base) return { ok: false }
+  const offer = resource === '/v1/decisions' ? undefined : mppChargeConfig(base)
+  const optedIn = base.scheme === 'upto' && c.req.header('accept-payment')?.trim().toLowerCase() === 'solana/charge'
+  if (optedIn && (!offer || paymentHeader !== undefined)) {
+    return errorJson(c, 400, 'Unsupported payment selection', 'invalid_request_error')
+  }
+  const x402 = optedIn && offer ? offer : base
+  const secretKey = offer && x402.scheme !== 'upto' ? resolveMppSecret(offer) : undefined
   if (parsed.present && !secretKey) return errorJson(c, 400, 'MPP is disabled for this route', 'invalid_request_error')
 
   const exactPaymentRequiredHeader = () =>
@@ -616,12 +623,12 @@ async function authOrPayment(config: GatewayConfig, c: Context, authHeader = c.r
   }
 
   const challenge = (message?: string) => Response.json({
-    ...buildChallenge(x402, resource), ...paymentRequiredBody(message),
+    ...(optedIn ? {} : buildChallenge(x402, resource)),
+    ...paymentRequiredBody(message ?? (optedIn ? 'Payment required. Use the Solana charge in WWW-Authenticate.' : undefined)),
   }, {
     status: 402,
     headers: {
-      'payment-required': exactPaymentRequiredHeader(),
-      'x-402-challenge': 'solana-usdc',
+      ...(optedIn ? {} : { 'payment-required': exactPaymentRequiredHeader(), 'x-402-challenge': 'solana-usdc' }),
       'cache-control': 'no-store',
       ...(secretKey ? {'www-authenticate': buildMppChallenge(x402, {resource, requestUrl, secretKey}).header} : {}),
       ...(message ? {'x-402-error': message} : {}),
