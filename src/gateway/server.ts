@@ -37,7 +37,18 @@ import { resolveAuth, bearerToken } from './auth.js'
 import type { AuthResult } from './auth.js'
 import { resolveModelList, type GatewayConfig, type GuardrailResult } from './config.js'
 import type { DecisionQuestion } from '../decisions/types.js'
-import { buildChallenge, verifyX402Payment } from './x402.js'
+import { buildChallenge, verifyX402Payment, atomicFor, usdcMintFor } from './x402.js'
+import {
+  buildMppChallenge,
+  formatMppReceipt,
+  hasMppPaymentScheme,
+  parseMppCredentialFromHeaders,
+  resolveMppRealm,
+  resolveMppSecret,
+  verifyMppCredentialForX402,
+} from './mpp.js'
+import { encodePaymentRequiredHeader, encodePaymentResponseHeader } from '@x402/core/http'
+import { caip2For } from './x402-upto.js'
 import { createWalletKeyIssuer, MemoryNonceRegistry, newWalletNonce, walletKeyCeilingFromEnv } from './keys-wallet.js'
 import { topupRoute } from './topup.js'
 import {
@@ -489,34 +500,76 @@ export async function buildRoutingParams(
   return params
 }
 
-/** Auth outcome extended with a pending `upto` settlement (metered billing). */
+/** Auth outcome extended with a pending `upto` settlement or settled receipt headers. */
 interface AuthOutcome extends AuthResult {
   /** Present when a keyless request paid via x402 `upto` — the caller settles
    *  it after serving, from metered usage. */
   upto?: UptoVerified
+  /** An exact transfer has already funded this request. Never debit credits too. */
+  prepaid?: true
 }
 
-/**
- * Resolve auth for an inference route, allowing a verified x402 payment to
- * substitute for an API key. Returns a successful AuthResult, a failed
- * AuthResult (caller 401s), or a 402 Response when payment is required.
- *
- * `scheme: 'upto'` (metered): the 402 advertises a ceiling and a fresh
- * blockhash so the client can open a payment channel; a presented `X-PAYMENT`
- * is verified + escrowed here (before serving) and returned as `upto` for the
- * route to settle from metered tokens after the model runs.
- */
-async function authOrPayment(
-  config: GatewayConfig,
-  authHeader: string | undefined,
-  paymentHeader: string | undefined,
-  resource: string,
-  requestUrl?: string,
-): Promise<AuthOutcome | Response> {
-  const auth = await resolveAuth(config, authHeader)
-  if (auth.ok) return auth
-  if (!config.x402) return auth
+// Both OpenAI wire formats share scope checks, billing and settlement.
+function responsesBody(raw: Record<string, unknown>): OpenAIChatRequest {
+  if (raw.stream || raw.tools || raw.previous_response_id) throw new Error('Unsupported Responses option')
+  const messages: OpenAIChatRequest['messages'] = []
+  if (typeof raw.instructions === 'string') messages.push({role:'system',content:raw.instructions})
+  const input = Array.isArray(raw.input) ? raw.input : [raw.input]
+  if (!input.length) throw new Error('Missing input')
+  for (const item of input) {
+    const role = typeof item === 'string' ? 'user' : item?.role ?? 'user'
+    const content = typeof item === 'string' ? item : item?.content
+    if (!['user','system','assistant','developer'].includes(role) || typeof content !== 'string' || !content.trim()) throw new Error('Invalid input')
+    messages.push({role,content})
+  }
+  return {
+    model: typeof raw.model === 'string' ? raw.model : 'auto', messages,
+    ...(typeof raw.max_output_tokens === 'number' ? {max_tokens:raw.max_output_tokens} : {}),
+    ...(raw.shipyard ? {shipyard:raw.shipyard as OpenAIChatRequest['shipyard']} : {}),
+  }
+}
+
+function hasProof(c: Context): boolean {
+  return paymentHeaderOf(c) !== undefined || c.req.header('payment-authorization') !== undefined ||
+    hasMppPaymentScheme(c.req.header('authorization'))
+}
+
+async function authOrPayment(config: GatewayConfig, c: Context, authHeader = c.req.header('authorization')): Promise<AuthOutcome | Response> {
+  const resource = c.req.path
+  const requestUrl = c.req.url
+  let paymentHeader = paymentHeaderOf(c)
+  const parsed = parseMppCredentialFromHeaders({ authorization: authHeader, paymentAuthorization: c.req.header('payment-authorization') })
+  if ((parsed.present && (paymentHeader !== undefined || c.req.header('x-api-key') !== undefined ||
+        (authHeader && c.req.header('payment-authorization') !== undefined))) ||
+      (c.req.header('payment-signature') !== undefined && c.req.header('x-payment') !== undefined)) {
+    return errorJson(c, 400, 'Send only one payment credential', 'invalid_request_error')
+  }
+  if (!parsed.present) {
+    const auth = await resolveAuth(config, authHeader)
+    // Empty key lists disable auth only on gateways without billing.
+    if (!config.x402 || (auth.ok && (auth.account || config.apiKeys?.length))) return auth
+  }
   const x402 = config.x402
+  if (!x402) return {ok:false}
+  const secretKey = resource === '/v1/decisions' ? undefined : resolveMppSecret(x402)
+  if (parsed.present && !secretKey) return errorJson(c, 400, 'MPP is disabled for this route', 'invalid_request_error')
+
+  const exactPaymentRequiredHeader = () =>
+    encodePaymentRequiredHeader({
+      x402Version: 2,
+      resource: { url: requestUrl ?? resource },
+      accepts: [
+        {
+          scheme: 'exact',
+          network: caip2For(x402.network) as import('@x402/core/types').Network,
+          asset: usdcMintFor(x402),
+          amount: atomicFor(x402),
+          payTo: x402.treasury,
+          maxTimeoutSeconds: 300,
+          extra: {},
+        },
+      ],
+    })
 
   if (x402.scheme === 'upto') {
     const ceiling = ceilingAtomic(x402.priceUsdc)
@@ -525,7 +578,12 @@ async function authOrPayment(
       buildUptoChallenge(x402, url, ceiling).then((ch) =>
         Response.json({ ...ch.body, ...paymentRequiredBody() }, {
           status: 402,
-          headers: { 'payment-required': ch.paymentRequiredHeader, 'x-402-challenge': 'solana-usdc-upto' },
+          headers: {
+            'payment-required': ch.paymentRequiredHeader,
+
+            'x-402-challenge': 'solana-usdc-upto',
+            'cache-control': 'no-store',
+          },
         }),
       )
     if (!paymentHeader) return await challenge()
@@ -547,28 +605,59 @@ async function authOrPayment(
       const ch = await buildUptoChallenge(x402, url, ceiling)
       return Response.json({ ...ch.body, ...paymentRequiredBody(message) }, {
         status: 402,
-        headers: { 'payment-required': ch.paymentRequiredHeader, 'x-402-error': message },
+        headers: {
+          'payment-required': ch.paymentRequiredHeader,
+
+          'x-402-error': message,
+          'cache-control': 'no-store',
+        },
       })
     }
   }
 
-  if (!paymentHeader) {
-    return Response.json({ ...buildChallenge(config.x402, resource), ...paymentRequiredBody() }, {
-      status: 402,
-      headers: { 'x-402-challenge': 'solana-usdc' },
+  const challenge = (message?: string) => Response.json({
+    ...buildChallenge(x402, resource), ...paymentRequiredBody(message),
+  }, {
+    status: 402,
+    headers: {
+      'payment-required': exactPaymentRequiredHeader(),
+      'x-402-challenge': 'solana-usdc',
+      'cache-control': 'no-store',
+      ...(secretKey ? {'www-authenticate': buildMppChallenge(x402, {resource, requestUrl, secretKey}).header} : {}),
+      ...(message ? {'x-402-error': message} : {}),
+    },
+  })
+  let challengeId: string | undefined
+  if (parsed.present) {
+    if (!parsed.ok) return challenge(parsed.error)
+    const checked = verifyMppCredentialForX402(x402, parsed.credential, {
+      expectedRealm: resolveMppRealm(requestUrl), resource, secretKey,
     })
+    if (!checked.ok) return challenge(checked.error)
+    challengeId = parsed.credential.challenge.id
+    paymentHeader = checked.x402ProofHeader
   }
-  const result = await verifyX402Payment(config.x402, paymentHeader)
+  if (!paymentHeader) return challenge()
+  const result = await verifyX402Payment(x402, paymentHeader)
   if (!result.ok) {
-    const challenge = buildChallenge(config.x402, resource)
-    return Response.json(
-      { ...challenge, ...paymentRequiredBody(String(result.error)) },
-      {
-        status: 402,
-        headers: { 'x-402-error': String(result.error) },
-      },
-    )
+    if (result.failure === 'consumed') return c.json({ error: 'Payment already consumed' }, 409)
+    if (result.failure === 'unavailable') return c.json({ error: 'Check payment status before retrying' }, 503)
+    return challenge('Payment verification failed')
   }
+
+  const x402Resp = encodePaymentResponseHeader({
+    amount: atomicFor(x402),
+    network: caip2For(x402.network) as import('@x402/core/types').Network,
+    payer: result.payer ?? 'x402-payer',
+    success: true,
+    transaction: result.signature ?? '',
+  })
+
+  // Preserve the receipt even when a later gate, provider or accounting hook fails.
+  c.header('Cache-Control', 'private, no-store')
+  c.header('x-payment-response', x402Resp)
+  c.header('payment-response', x402Resp)
+  if (challengeId) c.header('Payment-Receipt', formatMppReceipt({ reference: result.signature!, challengeId }))
   config.onX402Payment?.({
     payer: result.payer,
     signature: result.signature!,
@@ -583,6 +672,7 @@ async function authOrPayment(
       status: 'active',
       createdAt: Date.now(),
     },
+    prepaid: true,
   }
 }
 
@@ -727,6 +817,7 @@ function requestId(): string {
  */
 function recordOwner(auth: AuthResult, authHeader: string | undefined): string {
   if (auth.account) return `acct:${auth.account.userId}`
+  if (hasMppPaymentScheme(authHeader)) return 'anon'
   const token = bearerToken(authHeader)
   return token ? `key:${token}` : 'anon'
 }
@@ -1027,15 +1118,24 @@ export function createGatewayApp(config: GatewayConfig): Hono {
 
   app.use('/v1/*', async (c, next) => {
     const xkey = c.req.header('x-api-key')
-    const header = c.req.header('authorization') ?? (c.req.path.startsWith('/v1/messages') && xkey ? `Bearer ${xkey}` : undefined)
+    const rawAuth = c.req.header('authorization')
+    const header = (!hasMppPaymentScheme(rawAuth) ? rawAuth : undefined) ?? (c.req.path.startsWith('/v1/messages') && xkey ? `Bearer ${xkey}` : undefined)
     const auth = await resolveAuth(config, header)
     if (auth.account?.scopes !== undefined) {
-      const required = scopeForEndpoint(c.req.method, c.req.path)
+      const normalizedPath = c.req.path === '/v1/responses' ? '/v1/chat/completions' : c.req.path
+      const required = scopeForEndpoint(c.req.method, normalizedPath)
       if (!required || !auth.account.scopes.includes(required)) {
         return errorJson(c, 403, 'API key does not permit this endpoint', 'permission_error')
       }
     }
     await next()
+    if (c.res.headers.has('payment-response')) {
+      // A second 402 can trigger another automatic payment by a client SDK.
+      if (c.res.status === 402) {
+        c.res = c.json({error: {message: 'Payment received. Request blocked. Do not pay again.', code: 'paid_request_blocked'}}, 409)
+      }
+      c.header('Cache-Control', 'private, no-store')
+    }
   })
 
   app.get('/healthz', (c) => c.json({ status: 'ok' }))
@@ -1151,27 +1251,22 @@ export function createGatewayApp(config: GatewayConfig): Hono {
     })
   })
 
-  app.post('/v1/chat/completions', async (c) => {
+  app.post('/v1/chat/completions', (c) => serveChat(c, false))
+  app.post('/v1/responses', (c) => serveChat(c, true))
+  async function serveChat(c: Context, responses: boolean) {
     const authHeader = c.req.header('authorization')
-    const auth = await authOrPayment(
-      config,
-      authHeader,
-      paymentHeaderOf(c),
-      '/v1/chat/completions',
-      c.req.url,
-    )
-    if (auth instanceof Response) return auth
-    if (!auth.ok) {
-      return errorJson(c, 401, 'Invalid API key', 'authentication_error')
-    }
-    const upto = auth.upto
+    // Challenge probes immediately, defer paid retries until validation and pause checks.
+    const early = hasProof(c) ? undefined : await authOrPayment(config, c)
+    if (early instanceof Response) return early
+    if (early && !early.ok) return errorJson(c, 401, 'Invalid API key', 'authentication_error')
 
     // Body is parsed EARLY (A.4): the operator pause gate needs the parsed
     // body to tell billable from free traffic, and the pause must run BEFORE
     // the spend checks below.
     let body: OpenAIChatRequest
     try {
-      body = (await c.req.json()) as OpenAIChatRequest
+      const raw = await c.req.json()
+      body = responses ? responsesBody(raw) : raw
     } catch {
       return errorJson(c, 400, 'Invalid JSON body', 'invalid_request_error')
     }
@@ -1199,7 +1294,10 @@ export function createGatewayApp(config: GatewayConfig): Hono {
     if (pause.blocked) {
       return c.json({ error: pause.body }, 503)
     }
-
+    const auth = early ?? await authOrPayment(config, c)
+    if (auth instanceof Response) return auth
+    if (!auth.ok) return errorJson(c, 401, 'Invalid API key', 'authentication_error')
+    const { upto } = auth
     // Per-project daily cap (keyed requests whose project has a cap).
     const capProjectId = auth.account?.projectId
     const overCap = await overProjectCap(config.projectCaps, capProjectId)
@@ -1210,11 +1308,11 @@ export function createGatewayApp(config: GatewayConfig): Hono {
     // Spend circuit breaker (keyed requests only): block before serving with a
     // recoverable 402 — never a dead session. Keyless x402 requests skip this;
     // their wallet balance is their own limit.
-    const spendKey = auth.account?.userId ?? bearerToken(c.req.header('authorization'))
+    const spendKey = auth.account?.userId ?? (hasMppPaymentScheme(authHeader) ? undefined : bearerToken(authHeader))
     // Balance drawdown identity: wallet-bound keys debit the shared credit
     // ledger under the SAME account topup credited (account.userId).
     const drawdownAccount =
-      config.creditStore && auth.account?.wallet ? balanceAccountOf(auth.account) : undefined
+      config.creditStore && !upto && !auth.prepaid && auth.account?.wallet ? balanceAccountOf(auth.account) : undefined
     if (config.spend && spendKey) {
       // Estimate from the requested model's declared pricing when available;
       // an unknown/unpriced request is checked at zero cost (free traffic
@@ -1377,7 +1475,7 @@ export function createGatewayApp(config: GatewayConfig): Hono {
     const sessionOwner = recordOwner(auth, authHeader)
     const sessionId = resolveSessionId(c.req.header('x-shipyard-session'), body.shipyard)
     const prevSession = await applySessionHints(sessionPinStore, sessionOwner, sessionId, params)
-    const id = requestId()
+    const id = responses ? 'resp_' + randomBytes(12).toString('hex') : requestId()
     const ctx: RequestContext = { id }
 
     // Connection budget (dock_ keys): atomic reserve BEFORE serving. Refused → 402;
@@ -1580,6 +1678,8 @@ export function createGatewayApp(config: GatewayConfig): Hono {
         const settlement = await settleUptoSafe(config, upto, uptoCharge(config.x402!, tokens, contentChars))
         if (settlement) {
           c.header('x-payment-response', settlement.responseHeader)
+          c.header('PAYMENT-RESPONSE', settlement.responseHeader)
+
           c.header('x-shipyard-billed-base-units', settlement.amountBaseUnits.toString())
         }
       }
@@ -1622,6 +1722,19 @@ export function createGatewayApp(config: GatewayConfig): Hono {
         durationMs: Date.now() - nonStreamStartedAt,
       })
       const completionBody = llmResponseToOpenAICompletion(res, body.model, id)
+      if (responses) {
+        const text = completionBody.choices[0]?.message?.content ?? ''
+        return c.json({
+          id,
+          object: 'response',
+          created_at: completionBody.created,
+          status: 'completed',
+          model: completionBody.model,
+          output: [{ type: 'message', id: `msg_${id}`, status: 'completed', role: 'assistant', content: [{ type: 'output_text', text, annotations: [] }] }],
+          output_text: text,
+          ...(completionBody.usage ? { usage: { input_tokens: completionBody.usage.prompt_tokens, output_tokens: completionBody.usage.completion_tokens, total_tokens: completionBody.usage.total_tokens } } : {}),
+        })
+      }
       const wantsReceipt =
         exposeCost &&
         Boolean(
@@ -1646,7 +1759,7 @@ export function createGatewayApp(config: GatewayConfig): Hono {
       const { status, body: errBody } = toOpenAIError(err)
       return c.json(errBody, status as 400)
     }
-  })
+  }
 
   // Request-ID lookup (B.1): a bearer key sees only ITS OWN retained records;
   // an operator token (spend-pause.ts wiring pattern) may look up any. An
@@ -1754,16 +1867,9 @@ export function createGatewayApp(config: GatewayConfig): Hono {
   })
 
   app.post('/v1/messages', async (c) => {
-    const auth = await authOrPayment(
-      config,
-      anthropicAuth(c),
-      paymentHeaderOf(c),
-      '/v1/messages',
-      c.req.url,
-    )
-    if (auth instanceof Response) return auth
-    if (!auth.ok) return c.json(anthropicAuthError, 401)
-    const upto = auth.upto
+    const early = hasProof(c) ? undefined : await authOrPayment(config, c, anthropicAuth(c))
+    if (early instanceof Response) return early
+    if (early && !early.ok) return c.json(anthropicAuthError, 401)
 
     let body: AnthropicChatRequest
     try {
@@ -1791,7 +1897,10 @@ export function createGatewayApp(config: GatewayConfig): Hono {
     if (pause.blocked) {
       return c.json({ type: 'error' as const, error: pause.body }, 503)
     }
-
+    const auth = early ?? await authOrPayment(config, c, anthropicAuth(c))
+    if (auth instanceof Response) return auth
+    if (!auth.ok) return c.json(anthropicAuthError, 401)
+    const { upto } = auth
     // Per-project daily cap (keyed requests whose project has a cap).
     const capProjectId = auth.account?.projectId
     const overCap = await overProjectCap(config.projectCaps, capProjectId)
@@ -1802,7 +1911,8 @@ export function createGatewayApp(config: GatewayConfig): Hono {
     // Per-minute rate ceiling — shared gate (billable-gates.evaluateRateCap);
     // keeps its spec'd FAIL-OPEN on null estimates (a throttle is only a
     // guardrail; a $0 bill is never refused).
-    const spendKey = auth.account?.userId ?? bearerToken(anthropicAuth(c))
+    const anthropicHeader = anthropicAuth(c)
+    const spendKey = auth.account?.userId ?? (hasMppPaymentScheme(anthropicHeader) ? undefined : bearerToken(anthropicHeader))
     const rate = evaluateRateCap(config, spendKey, estimate)
     if (rate.blocked) {
       return c.json({ type: 'error' as const, error: rate.body }, 402)
@@ -1936,6 +2046,8 @@ export function createGatewayApp(config: GatewayConfig): Hono {
         const settlement = await settleUptoSafe(config, upto, uptoCharge(config.x402!, tokens, contentChars))
         if (settlement) {
           c.header('x-payment-response', settlement.responseHeader)
+          c.header('PAYMENT-RESPONSE', settlement.responseHeader)
+
           c.header('x-shipyard-billed-base-units', settlement.amountBaseUnits.toString())
         }
       }
@@ -1998,13 +2110,8 @@ export function createGatewayApp(config: GatewayConfig): Hono {
     if (!config.decisions) {
       return errorJson(c, 404, 'Decisions route is not enabled on this gateway', 'invalid_request_error')
     }
-    const auth = await authOrPayment(
-      config,
-      c.req.header('authorization'),
-      paymentHeaderOf(c),
-      '/v1/decisions',
-      c.req.url,
-    )
+    const auth = await authOrPayment(config, c)
+
     if (auth instanceof Response) return auth
     if (!auth.ok) return errorJson(c, 401, 'Invalid API key', 'authentication_error')
     const upto = auth.upto
@@ -2071,6 +2178,8 @@ export function createGatewayApp(config: GatewayConfig): Hono {
         const settlement = await settleUptoSafe(config, upto, uptoCharge(config.x402!, tokens, JSON.stringify(res).length))
         if (settlement) {
           c.header('x-payment-response', settlement.responseHeader)
+          c.header('PAYMENT-RESPONSE', settlement.responseHeader)
+
           c.header('x-shipyard-billed-base-units', settlement.amountBaseUnits.toString())
         }
       }

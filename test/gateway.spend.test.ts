@@ -84,7 +84,9 @@ test('project cap blocks any keyed request once aggregate spend crosses the ceil
   assert.equal(body.error.topUpUrl, 'https://buy.moonpay.com')
 })
 
-test('project cap window resets after windowMs', async () => {
+test('project cap window resets after windowMs', async (t) => {
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
   const { MemorySpendTracker } = await import('../src/gateway/spend.js')
   const tracker = new MemorySpendTracker({ defaultCeilingUsd: 100 })
   const app = createGatewayApp({
@@ -100,7 +102,7 @@ test('project cap window resets after windowMs', async () => {
     })
   assert.equal((await post()).status, 200) // $2 > $1 ceiling → project drained
   assert.equal((await post()).status, 402)
-  await new Promise((r) => setTimeout(r, 20)) // window elapsed
+  now += 10 // exact window boundary, independent of worker load
   assert.equal((await post()).status, 200)
 })
 

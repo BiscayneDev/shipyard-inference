@@ -104,6 +104,7 @@ import {
 // uses (dist/gateway/index.js → server.js → requests.js), so setting the tokens
 // here closes the loop for the deployed appliance.
 import { setRequestLookupOperatorTokens } from './dist/gateway/requests.js'
+import { buildMppOpenApiPaymentInfo, resolveMppSecret } from './dist/gateway/mpp.js'
 // Landing page HTML, generated from public/index.html by scripts/build-web.mjs.
 import { LANDING_HTML } from './landing.generated.js'
 // Manifesto page HTML, generated from public/manifesto.html by scripts/build-web.mjs.
@@ -424,13 +425,20 @@ const demoRouter = new Router({
   pricingOverrides,
 })
 
+const onceStore = process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_KEY
+  ? new SupabaseOAuthStore({ url: process.env.SUPABASE_URL, key: process.env.SUPABASE_SERVICE_KEY })
+  : undefined
+const x402Cfg = x402Config(process.env)
+// When both payment formats are active, claim the same proof across both
+// formats and all replicas before submitting it to Solana.
+if (x402Cfg && resolveMppSecret(x402Cfg)) {
+  if (!onceStore) x402Cfg.mppDisabled = true
+  else x402Cfg.consumeOnce = key => onceStore.consumeOnce(key, Date.now() + 3_600_000)
+}
 const gateway = createGatewayApp({
-  // Hosted nonce replay claims must share durable storage; missing store fails closed.
-  walletNonceRegistry: new DurableWalletNonceRegistry(
-    process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_KEY
-      ? new SupabaseOAuthStore({url:process.env.SUPABASE_URL,key:process.env.SUPABASE_SERVICE_KEY})
-      : {consumeOnce:async()=>{throw new Error('durable wallet nonce storage unavailable')}}
-  ),
+  walletNonceRegistry: new DurableWalletNonceRegistry(onceStore ?? {
+    consumeOnce: async () => { throw new Error('durable wallet nonce storage unavailable') },
+  }),
   candidates,
   strategy: costOptimized(),
   // Requests that name a catalog model get exactly that model; `auto` (or an
@@ -482,14 +490,14 @@ const gateway = createGatewayApp({
   // x402 pay-per-call: unauthenticated requests get a 402 USDC challenge; a
   // verified X-PAYMENT proof serves the request (any wallet, Paybox included).
   // Collected payments flow to the operator hub's billing panel.
-  x402: x402Config(process.env),
+  x402: x402Cfg,
   onX402Payment: (payment) => {
     reporter.recordSettlement({
       userId: payment.payer,
       amountUsd: payment.amountUsdc,
       status: 'settled',
       signature: payment.signature,
-      network: x402Config(process.env)?.network,
+      network: x402Cfg?.network,
     })
   },
 
@@ -1684,7 +1692,6 @@ ${feeComparisonSection()}
 // ---------------------------------------------------------------------------
 const app = new Hono()
 app.use('*', cors({ origin: '*' }))
-const x402Cfg = x402Config(process.env)
 app.get('/healthz', async (c) => {
   const base = {
     status: 'ok' as 'ok' | 'degraded',
@@ -1889,11 +1896,10 @@ if (process.env.SHIPYARD_OAUTH_CSRF_SECRET && process.env.SHIPYARD_LOGIN_URL) {
   const csrfSecret = process.env.SHIPYARD_OAUTH_CSRF_SECRET
   // Durable OAuth state needs shipyard_oauth_codes + shipyard_oauth_once in the gateway's Supabase project.
   // Until those exist, SHIPYARD_OAUTH_STORE=memory keeps the flow working on warm instances (see report).
-  const durable = process.env.SHIPYARD_OAUTH_STORE !== 'memory' && !!(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_KEY)
   const budgetEnv = Number(process.env.SHIPYARD_CONNECTION_BUDGET_USD)
   app.route('/', createOAuthApp({
     keyStore,
-    store: durable ? new SupabaseOAuthStore({ url: process.env.SUPABASE_URL!, key: process.env.SUPABASE_SERVICE_KEY! }) : undefined,
+    store: process.env.SHIPYARD_OAUTH_STORE === 'memory' ? undefined : onceStore,
     loginUrl: process.env.SHIPYARD_LOGIN_URL,
     csrfSecret,
     handoffSecret: process.env.SHIPYARD_HANDOFF_SECRET,
@@ -1975,6 +1981,16 @@ app.get('/advertise', (c) => c.html(ADVERTISE_HTML))
 // Registered before the operator mount so its catch-all cannot swallow them.
 // Bodies and content types come from agent-docs.generated.ts (build:web).
 for (const [docPath, doc] of Object.entries(AGENT_DOCS)) {
+  if (docPath === '/openapi.json' && x402Cfg && resolveMppSecret(x402Cfg)) {
+    const spec = JSON.parse(doc.body)
+    const info = buildMppOpenApiPaymentInfo(x402Cfg)
+    for (const path of ['/v1/chat/completions', '/v1/responses', '/v1/messages']) {
+      const operation = spec.paths?.[path]?.post
+      if (operation) operation['x-payment-info'] = info
+    }
+    app.get(docPath, c => c.json(spec, 200, { 'cache-control': 'public, max-age=300' }))
+    continue
+  }
   app.get(docPath, (c) =>
     c.body(doc.body, 200, { 'content-type': doc.contentType, 'cache-control': 'public, max-age=300' }),
   )

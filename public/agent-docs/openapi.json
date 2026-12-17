@@ -3,7 +3,15 @@
   "info": {
     "title": "Shipyard Inference API",
     "version": "0.21.1",
-    "description": "OpenAI-compatible inference gateway with cost-aware routing and per-call USDC settlement over x402 on Solana. Pay per call in USDC over x402. No subscription or seats. Base URL: https://shipyard-inference.vercel.app. Agent procedure: /agents.md. Pause state: /portal/ returns 503 and self-serve key creation is closed; existing keys keep working."
+    "description": "OpenAI-compatible inference gateway with cost-aware routing and per-call USDC settlement over MPP (RFC 9110 Payment) and x402 on Solana. MPP is optional and available only on configured exact-price endpoints. No subscription or seats. Base URL: https://shipyard-inference.vercel.app. Agent procedure: /agents.md. Pause state: /portal/ returns 503 and self-serve key creation is closed; existing keys keep working."
+  },
+  "x-service-info": {
+    "categories": ["ai", "inference", "llm"],
+    "docs": {
+      "homepage": "https://shipyard-inference.vercel.app",
+      "llms": "https://shipyard-inference.vercel.app/llms.txt",
+      "apiReference": "https://shipyard-inference.vercel.app/agents.md"
+    }
   },
   "servers": [{ "url": "https://shipyard-inference.vercel.app" }],
   "paths": {
@@ -19,21 +27,38 @@
     "/v1/chat/completions": {
       "post": {
         "summary": "Chat completion with cost-aware routing",
-        "description": "Send model: \"auto\" to tier down and fail over. Without an API key, returns 402 with an x402 upto USDC/Solana challenge; settle and retry with X-PAYMENT.",
-        "parameters": [{ "name": "X-PAYMENT", "in": "header", "required": false, "schema": { "type": "string" }, "description": "Signed x402 payment payload" }],
+        "description": "Send model: \"auto\" to tier down and fail over. On configured exact-price deployments, a 402 can advertise MPP (`WWW-Authenticate: Payment`) and x402 (`payment-required` / `accepts`) Solana USDC challenges; settle and retry with `Authorization: Payment` / `Payment-Authorization: Payment` or `X-PAYMENT` / `PAYMENT-SIGNATURE`.",
+        "parameters": [
+          { "name": "X-PAYMENT", "in": "header", "required": false, "schema": { "type": "string" }, "description": "Signed x402 payment payload" },
+          { "name": "Payment-Authorization", "in": "header", "required": false, "schema": { "type": "string" }, "description": "Signed MPP Payment credential (`Payment <base64url>`)" }
+        ],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["model", "messages"], "properties": { "model": { "type": "string", "example": "auto" }, "messages": { "type": "array", "items": { "type": "object" } }, "stream": { "type": "boolean" } } } } } },
         "responses": {
-          "200": { "description": "Completion" },
+          "200": { "description": "Completion with `Payment-Receipt` for MPP and `x-payment-response` / `PAYMENT-RESPONSE` headers when settled" },
           "401": { "description": "invalid_key" },
-          "402": { "description": "payment_required / insufficient_balance / key_ceiling_reached; x402 challenge in `accepts` and the `payment-required` header" },
+          "402": { "description": "payment_required / insufficient_balance / key_ceiling_reached; When enabled, MPP challenge in `WWW-Authenticate: Payment` and x402 challenge in `accepts` and `payment-required`" },
           "429": { "description": "rate_limited" }
+        }
+      }
+    },
+    "/v1/responses": {
+      "post": {
+        "summary": "OpenAI Responses API inference with cost-aware routing",
+        "description": "Non-streaming text input only. On configured exact-price deployments, a 402 can advertise MPP (`WWW-Authenticate: Payment`) and x402 (`payment-required` / `accepts`) Solana USDC challenges.",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["input"], "properties": { "model": { "type": "string", "example": "auto" }, "input": { "oneOf": [{ "type": "string" }, { "type": "array", "items": { "type": "object" } }] }, "instructions": { "type": "string" }, "max_output_tokens": { "type": "integer" } } } } } },
+        "responses": {
+          "200": { "description": "Response object" },
+          "401": { "description": "invalid_key" },
+          "402": { "description": "payment_required; When enabled, MPP challenge in `WWW-Authenticate: Payment` and x402 challenge in `accepts` and `payment-required`" }
         }
       }
     },
     "/v1/messages": {
       "post": {
         "summary": "Anthropic Messages-compatible inference",
-        "responses": { "200": { "description": "Message response" }, "402": { "description": "payment_required" } }
+        "description": "Anthropic Messages-compatible inference. On configured exact-price deployments, a 402 can advertise MPP (`WWW-Authenticate: Payment`) and x402 (`payment-required` / `accepts`) Solana USDC challenges.",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["model", "messages"], "properties": { "model": { "type": "string", "example": "auto" }, "max_tokens": { "type": "integer", "example": 1024 }, "messages": { "type": "array", "items": { "type": "object" } }, "stream": { "type": "boolean" } } } } } },
+        "responses": { "200": { "description": "Message response" }, "401": { "description": "invalid_key" }, "402": { "description": "payment_required" } }
       }
     },
     "/v1/topup": {
