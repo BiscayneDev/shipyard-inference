@@ -123,3 +123,32 @@ test('key store outage falls back to static api keys instead of failing auth', a
   })
   assert.equal(res.status, 200)
 })
+test('gateway cache uses authenticated account identity and honors revocation on a warm hit', async () => {
+  const { MemoryCacheStore, SemanticCacheStore } = await import('../src/index.js')
+  for (const cache of [
+    new MemoryCacheStore(),
+    new SemanticCacheStore({ embedder: { async embed() { return [1] } } }),
+  ]) {
+    const keyStore = new MemoryApiKeyStore()
+    const a = await keyStore.issue({ tenantId: 'alpha', projectId: 'one' }, 1)
+    const b = await keyStore.issue({ tenantId: 'beta', projectId: 'two' }, 1)
+    const provider = mockProvider(({ metadata }) => ({
+      content: metadata?.tenantId ?? 'unknown', toolCalls: [], stopReason: 'end_turn',
+    }))
+    const app = createGatewayApp({ keyStore, cache, candidates: [candidate('c', provider, [model('m')])] })
+    const request = (key: string) => app.request('/v1/chat/completions', {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'm', messages: [{ role: 'user', content: 'same' }] }),
+    })
+    for (const [key, expected] of [[a.key, 'alpha'], [b.key, 'beta'], [a.key, 'alpha']] as const) {
+      const response = await request(key)
+      assert.equal(response.status, 200)
+      const body = await response.json() as { choices: { message: { content: string } }[] }
+      assert.equal(body.choices[0]?.message.content, expected)
+    }
+    assert.equal(await keyStore.revoke(a.key), true)
+    assert.equal((await request(a.key)).status, 401)
+    assert.equal(provider.calls.length, 2)
+  }
+})

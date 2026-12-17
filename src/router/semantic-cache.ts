@@ -1,6 +1,6 @@
 import OpenAI from 'openai'
 import type { LLMChatParams, LLMResponse } from '../types.js'
-import { type CacheStore, canonicalRequestText } from './cache.js'
+import { type CacheStore, cacheKey, canonicalRequestText } from './cache.js'
 
 /** Turns text into an embedding vector. Bring your own, or use `openAIEmbedder`. */
 export interface Embedder {
@@ -29,6 +29,16 @@ function cosineSimilarity(a: number[], b: number[]): number {
   return dot / (Math.sqrt(normA) * Math.sqrt(normB))
 }
 
+// Only the last user text may vary. Keep identity out of the embedding input.
+function partition(params: LLMChatParams): string {
+  const messages = params.messages.slice()
+  const last = messages.at(-1)
+  if (last?.role === 'user' && typeof last.content === 'string') {
+    messages[messages.length - 1] = { ...last, content: '' }
+  }
+  return cacheKey({ ...params, messages })
+}
+
 /**
  * Semantic response cache: embeds each request and returns a stored response
  * when a prior request is similar enough (cosine ≥ `threshold`). Deduplicates
@@ -40,7 +50,7 @@ export class SemanticCacheStore implements CacheStore {
   private readonly embedder: Embedder
   private readonly threshold: number
   private readonly maxEntries: number
-  private entries: Array<{ vector: number[]; value: LLMResponse }> = []
+  private entries: Array<{ scope: string; vector: number[]; value: LLMResponse }> = []
 
   constructor(options: SemanticCacheOptions) {
     this.embedder = options.embedder
@@ -49,11 +59,13 @@ export class SemanticCacheStore implements CacheStore {
   }
 
   async get(params: LLMChatParams): Promise<LLMResponse | undefined> {
-    if (this.entries.length === 0) return undefined
+    const scope = partition(params)
+    if (!this.entries.some(entry => entry.scope === scope)) return undefined
     const query = await this.embedder.embed(canonicalRequestText(params))
 
     let best: { value: LLMResponse; score: number } | undefined
     for (const entry of this.entries) {
+      if (entry.scope !== scope) continue
       const score = cosineSimilarity(query, entry.vector)
       if (!best || score > best.score) best = { value: entry.value, score }
     }
@@ -61,8 +73,9 @@ export class SemanticCacheStore implements CacheStore {
   }
 
   async set(params: LLMChatParams, value: LLMResponse): Promise<void> {
+    const scope = partition(params)
     const vector = await this.embedder.embed(canonicalRequestText(params))
-    this.entries.push({ vector, value })
+    this.entries.push({ scope, vector, value })
     while (this.entries.length > this.maxEntries) this.entries.shift()
   }
 }

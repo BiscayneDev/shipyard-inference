@@ -51,3 +51,15 @@ test('a mid-stream error leaves the cache empty', async () => {
 
   assert.equal(await store.get(cacheKey(chatParams())), undefined)
 })
+
+test('stream cache separates tenant identities while retaining same-tenant hits', async () => {
+  const provider = streamingProvider([doneEvent])
+  const router = new Router({
+    candidates: [candidate('c', provider, [model('m')])],
+    cache: new MemoryCacheStore(),
+  })
+  for (const tenantId of ['a', 'b', 'a']) {
+    await drain(router.chatStream(chatParams({ metadata: { tenantId } })))
+  }
+  assert.equal(provider.streamCalls.length, 2)
+})

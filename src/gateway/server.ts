@@ -1472,6 +1472,11 @@ export function createGatewayApp(config: GatewayConfig): Hono {
             ctx,
             ctx.usage,
           )
+          // The retained record and trailer describe the same instant, before the SSE write.
+          const timings = {
+            ttftMs: firstFlushAt !== undefined ? firstFlushAt - streamStartedAt : null,
+            durationMs: Date.now() - streamStartedAt,
+          }
           if (exposeCost && (ctx.model || ctx.costUsd !== undefined)) {
             // Cost telemetry rides on a VALID chunk shape (empty choices — the
             // same shape OpenAI uses for usage-only chunks). A bare
@@ -1499,8 +1504,7 @@ export function createGatewayApp(config: GatewayConfig): Hono {
                   // D.2 timings: ms from request-start to the first content
                   // flush (null when nothing was flushed before the stream
                   // ended), and request-start → end-of-stream.
-                  ttftMs: firstFlushAt !== undefined ? firstFlushAt - streamStartedAt : null,
-                  durationMs: Date.now() - streamStartedAt,
+                  ...timings,
                   ...(ctx.failover
                     ? {
                         failover: {
@@ -1537,8 +1541,7 @@ export function createGatewayApp(config: GatewayConfig): Hono {
             // Tokens come from the router's `request_completed` (captured into
             // ctx) — the authoritative usage the billing paths already use.
             ...(ctx.usage ? { tokens: ctx.usage } : {}),
-            ttftMs: firstFlushAt !== undefined ? firstFlushAt - streamStartedAt : null,
-            durationMs: Date.now() - streamStartedAt,
+            ...timings,
           })
           await stream.writeSSE({ data: '[DONE]' })
           // Awaited settle: spend + one ledger row before the stream terminates. Failure throws into the stream catch.

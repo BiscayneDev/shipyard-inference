@@ -93,7 +93,10 @@ test('abort before any token flushes → ttftMs is null', async () => {
   assert.equal(receipt.ttftMs, null)
 })
 
-test('timings are mirrored onto the retained request record (GET /v1/requests/:id)', async () => {
+test('timings are mirrored onto the retained request record (GET /v1/requests/:id)', async (t) => {
+  // Make separate clock reads observably different even on a fast runner.
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => ++now)
   const app = appWith(twoChunkEvents)
   const res = await app.request('/v1/chat/completions', {
     method: 'POST',

@@ -24,18 +24,20 @@ function stableStringify(value: unknown): string {
   return `{${entries.join(',')}}`
 }
 
-/**
- * Build a cache key from the request *intent* — system, messages, tools, output
- * budget, and routing hints. The concrete model the router happens to pick is
- * excluded so a cached answer is reused regardless of which backend produced it.
- */
+/** Callers must provide trusted identity. Anonymous requests share a partition. */
+export function cacheScope({ metadata, model, routingHints }: LLMChatParams): string {
+  const { tenantId, projectId, apiKeyId, userId } = metadata ?? {}
+  return stableStringify({ tenantId, projectId, apiKeyId, userId, model, routingHints })
+}
+
+/** Hash request intent including explicit pins, independent of the selected backend. */
 export function cacheKey(params: LLMChatParams): string {
   const normalized = {
     system: params.system,
     messages: params.messages,
     tools: params.tools,
     maxTokens: params.maxTokens ?? null,
-    routingHints: params.routingHints ?? null,
+    scope: cacheScope(params),
   }
   return createHash('sha256').update(stableStringify(normalized)).digest('hex')
 }

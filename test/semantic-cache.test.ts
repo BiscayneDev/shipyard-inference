@@ -48,3 +48,31 @@ test('Router serves paraphrases from the semantic cache (provider called once)',
 
   assert.equal(provider.calls.length, 1)
 })
+
+test('cache boundaries are exact even with identical vectors, without embedding identity', async () => {
+  const texts: string[] = []
+  const store = new SemanticCacheStore({ embedder: { async embed(text) {
+    texts.push(text)
+    return [1]
+  } } })
+  const metadata = { tenantId: 'tenant-a', projectId: 'prj', apiKeyId: 'key', userId: 'actor' }
+  const request = chatParams({ metadata })
+  await store.set(request, paris)
+  for (const key of Object.keys(metadata)) {
+    assert.equal(await store.get({ ...request, metadata: { ...metadata, [key]: 'other' } }), undefined)
+  }
+  for (const change of [
+    { metadata: undefined }, { system: 'other' }, { model: 'pinned' }, { maxTokens: 5 },
+    { routingHints: { requireTools: true } },
+  ]) assert.equal(await store.get({ ...request, ...change }), undefined)
+  assert.equal(await store.get(chatParams({ metadata, messages: [
+    { role: 'assistant', content: 'other context' }, ...request.messages,
+  ] })), undefined)
+  assert.equal(texts.length, 1)
+  assert.equal(texts[0]!.includes('tenant-a'), false)
+  const other = { ...request, metadata: { ...metadata, tenantId: 'tenant-b' } }
+  const berlin = { ...paris, content: 'Berlin' }
+  await store.set(other, berlin)
+  assert.deepEqual(await store.get(other), berlin)
+  assert.deepEqual(await store.get(request), paris)
+})
