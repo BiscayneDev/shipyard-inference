@@ -456,6 +456,9 @@ export class SupabaseOAuthStore implements OAuthStore {
   }
   async consumeOnce(key: string, expiresAtMs: number) {
     const rows = await this.call('shipyard_oauth_once', { method: 'POST', body: JSON.stringify({ k: key, expires_at: expiresAtMs }), prefer: 'resolution=ignore-duplicates,return=representation' })
-    return rows.length > 0
+    if (!Array.isArray(rows) || rows.length > 1 || (rows.length && (rows[0] as { k?: string })?.k !== key)) {
+      throw new Error('Invalid atomic claim response')
+    }
+    return rows.length === 1
   }
 }

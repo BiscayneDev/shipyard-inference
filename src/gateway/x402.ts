@@ -59,6 +59,8 @@ export interface X402Config {
   usdcMint?: string
   /** Underlying RPC transport override (tests). */
   fetch?: typeof fetch
+  /** Optional independent exact quote on a metered gateway. Never infer from its ceiling. */
+  mppPriceUsdc?: number
   mppDisabled?: boolean
   /** Atomic cross-instance claim, shared by exact MPP and x402. */
   consumeOnce?: (key: string) => Promise<boolean>
@@ -93,15 +95,17 @@ export function x402Config(env: Record<string, string | undefined> = process.env
   const operatorSecret = parseOperatorKey(env.SHIPYARD_X402_OPERATOR_KEY)
   if (!Number.isFinite(perToken) || perToken <= 0) {
     console.warn('[shipyard-inference] x402 scheme=upto requires SHIPYARD_X402_PER_TOKEN_USDC > 0 — falling back to exact')
-    return base
+    return { ...base, mppDisabled: true }
   }
   if (!operatorSecret) {
     console.warn(
       '[shipyard-inference] x402 scheme=upto requires SHIPYARD_X402_OPERATOR_KEY (JSON keypair path, byte list, or base58) — falling back to exact',
     )
-    return base
+    return { ...base, mppDisabled: true }
   }
-  return { ...base, scheme: 'upto', perTokenUsdc: perToken, operatorSecret }
+  const priceText = env.SHIPYARD_MPP_PRICE_USDC?.trim() ?? ''
+  const mppPriceUsdc = /^\d+(?:\.\d{1,6})?$/.test(priceText) ? Number(priceText) : undefined
+  return { ...base, scheme, perTokenUsdc: perToken, operatorSecret, mppPriceUsdc }
 }
 
 /** Parse an operator key: JSON keypair file path, `12,34,…` byte list, or base58. */
