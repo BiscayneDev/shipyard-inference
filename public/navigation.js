@@ -1,9 +1,9 @@
 // Web authentication stays separate from the credentials an application uses.
 (() => {
-  const link = document.getElementById('signin-link')
-  if (!link) return
+  const adminPage = location.pathname === '/admin'
+  if (!adminPage && !document.getElementById('signin-link')) return
   const headers = { 'X-Shipyard-Site': '1' }
-  const sensitive = document.querySelector('.dash, .setup, .play, .clients')
+  const sensitive = adminPage || document.querySelector('.dash, .setup, .play, .clients')
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('shipyard-account') : null
   if (channel) channel.onmessage = () => location.reload()
   window.addEventListener('pageshow', e => { if (e.persisted) location.reload() })
@@ -60,7 +60,7 @@
           ${item('/connect','Connect','M9 14l6-6M12 6l2-2a4.25 4.25 0 0 1 6 6l-3 3M12 18l-2 2a4.25 4.25 0 0 1-6-6l3-3')}
           ${item('/docs','Docs','M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14')}
           <div hidden><span>Administration</span>
-          ${item('/dashboard/clients','Clients','M15 21v-2a6 5 0 0 0-12 0v2M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M17 4q6 3 0 6M18 15q4 1 4 6')}</div>
+          ${item('/admin','Admin','M15 21v-2a6 5 0 0 0-12 0v2M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M17 4q6 3 0 6M18 15q4 1 4 6')}</div>
         </nav>
         <details>
           <summary aria-label="Account menu"><b></b><span></span>${icon('M7 10l5-5 5 5M7 14l5 5 5-5')}</summary>
@@ -145,13 +145,19 @@
       button.textContent='Retry sign out'
     }
   }
-  document.addEventListener('shipyard-session',e => account(e.detail))
-  // Setup and Dashboard already verify the session when loading their data.
-  const known = !project && (document.body.dataset.account || document.querySelector('#acct')?.textContent)
-  if (known || !project && (document.body.dataset.account!==undefined || document.querySelector('#gate:not([hidden])'))) account(known)
-  if (project || !document.querySelector('.dash, .setup')) fetch('/api/auth/session',{headers,cache:'no-store'}).then(async r=>{
-    account(r.ok ? (await r.json()).email : '')
-  }).catch(()=>account(''))
+  // The admin page resolves access itself. Keep its own navigation and reuse
+  // the account dialog so sign-in reloads the current section, including the hash.
+  if (adminPage) {
+    for (const button of document.querySelectorAll('[data-signout]')) button.onclick = logout
+  } else {
+    document.addEventListener('shipyard-session',e => account(e.detail))
+    // Setup and Dashboard already verify the session when loading their data.
+    const known = !project && (document.body.dataset.account || document.querySelector('#acct')?.textContent)
+    if (known || !project && (document.body.dataset.account!==undefined || document.querySelector('#gate:not([hidden])'))) account(known)
+    if (project || !document.querySelector('.dash, .setup')) fetch('/api/auth/session',{headers,cache:'no-store'}).then(async r=>{
+      account(r.ok ? (await r.json()).email : '')
+    }).catch(()=>account(''))
+  }
   document.addEventListener('click', event => {
     const action=event.target.closest('#signin-link,[data-signin]')
     if (!action || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return

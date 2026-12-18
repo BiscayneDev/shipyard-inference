@@ -29,7 +29,10 @@ export async function directory(c:Context, probe:boolean):Promise<Signup[]|null>
 
 type KeySummary={id?:string;renameLocked?:boolean;label:string; status:string; created:number; suffix:string}
 type Project={project:string; signup?:Omit<Signup,'id'>; keys:KeySummary[]; wallet:boolean}
-type Activity={project:string; day:string; model:string; provider:string; requests:number; tokens:number; cost:number; last:number}
+type Activity={
+  project:string; day:string; model:string; provider:string; requests:number; tokens:number; cost:number; last:number
+  latencySamples:number; latencyTotalMs:number; slowRequests:number
+}
 const clean=(s?:string)=>s?.replace(/(?:sk-|Bearer\s+)\S{8,}|[a-f0-9]{64,}/gi,'[redacted]').slice(0,120)??''
 
 export function clients(signups:Signup[], accounts:Account[], events:StoredEvent[],now:number,owner=false){
@@ -58,8 +61,14 @@ export function clients(signups:Signup[], accounts:Account[], events:StoredEvent
     const day=new Date(e.at).toISOString().slice(0,10)
     const model=clean(e.model)||'Unknown', provider=clean(e.provider)||'Unknown'
     const id=JSON.stringify([project,day,model,provider])
-    const bucket=groups.get(id)??{project,day,model,provider,requests:0,tokens:0,cost:0,last:0}
+    const bucket=groups.get(id)??{project,day,model,provider,requests:0,tokens:0,cost:0,last:0,latencySamples:0,latencyTotalMs:0,slowRequests:0}
     bucket.requests++
+    // Keep additive stats so the UI can regroup completions without averaging averages.
+    if(Number.isFinite(e.latencyMs)&&e.latencyMs>=0){
+      bucket.latencySamples++
+      bucket.latencyTotalMs+=e.latencyMs
+      if(e.latencyMs>=10_000)bucket.slowRequests++
+    }
     bucket.tokens+=(Number(e.inputTokens)||0)+(Number(e.outputTokens)||0)
     bucket.cost+=Number(e.actualCostUsd)||0
     bucket.last=Math.max(e.at,bucket.last)

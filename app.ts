@@ -1187,11 +1187,11 @@ ${navHtml('/dashboard/')}
   </form>
 </dialog>
 <div id="member" hidden>
-<span id="acct" hidden></span><a id="clientsLink" href="/dashboard/clients" hidden>Clients</a>
+<span id="acct" hidden></span><a id="clientsLink" href="/admin" hidden>Admin</a>
 <div class="bar context">
   <details id="switcher">
     <summary><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10"/></svg><span id="projectName"></span> <span aria-hidden="true">⌄</span></summary>
-    <div><a href="/dashboard/clients" id="allProjects" hidden>All projects →</a><button data-previous>Open older project…</button><button id="closeProject" hidden>Close read-only project</button></div>
+    <div><a href="/admin#projects" id="allProjects" hidden>All projects →</a><button data-previous>Open older project…</button><button id="closeProject" hidden>Close read-only project</button></div>
   </details>
   <button id="refresh" aria-label="Refresh project" title="Refresh project"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-.3 5M20 4v6h-6"/></svg> Refresh</button>
 </div>
@@ -2795,7 +2795,15 @@ app.use('/v1/*', async (c, next) => {
 })
 app.route('/', gateway)
 
-app.get('/dashboard/clients',c=>c.html(clientPage(SITE_HEAD,navHtml('/dashboard/'))))
+app.get('/dashboard/clients', c => c.redirect('/admin#projects', 302))
+app.get('/admin/', c => c.redirect('/admin', 302))
+app.get('/admin', c => {
+  // The shell has no tenant data. Load it only through the protected account APIs.
+  c.header('Cache-Control', 'private, no-store')
+  c.header('X-Robots-Tag', 'noindex, nofollow')
+  c.header('Content-Security-Policy', "frame-ancestors 'none'")
+  return c.html(clientPage(SITE_HEAD, '<script defer src="/navigation.js"></script>'))
+})
 app.get('/api/account/admin/access', async c=>{
   try{return c.json({allowed:!!await directory(c,true)})}
   catch{return c.json({error:'Directory unavailable.'},503)}
@@ -2825,7 +2833,9 @@ app.get('/api/account/admin/clients',async c=>{
     }
     const rows=report.projects.map(row=>{
       const setting=settings?.get(row.project)
-      return {...row,name:setting?.name??null,dailyCapUsd:setting?.dailyCapUsd??null,
+      return {...row,canDeleteSignup:!!(owner&&process.env.SHIPYARD_SITE_DELETE_SERVICE_KEY&&row.signup&&
+          row.project!==c.get('member')?.projectId&&!row.wallet&&!row.project.startsWith('dock_')&&!row.keys.some(k=>k.renameLocked)),
+        name:setting?.name??null,dailyCapUsd:setting?.dailyCapUsd??null,
         defaultCapUsd:capFor(projectLimits,row.project)??null,spentTodayUsd:settings?setting?.spentUsd??0:null,
         canIssue:owner&&SELF_SERVE_KEYS&&canIssue(row.project,grouped.get(row.project)??[]),
         windows:financials.get(row.project)}
