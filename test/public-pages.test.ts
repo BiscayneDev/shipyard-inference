@@ -83,3 +83,14 @@ test('the dashboard uses the enforced daily project cap, separate from rolling u
   assert.equal(Object.hasOwn(await normal.json() as object, 'daily'), false)
   assert.equal((await app.request('/api/me?limits=1')).status, 401)
 })
+
+test('dashboard suggestions diversify model families while retaining the cheapest alias', async () => {
+  const html = await (await app.request('/dashboard/')).text()
+  const start = html.indexOf('function suggestions(rows)')
+  const end = html.indexOf('const routes=', start)
+  const rows = ['a/gpt-4o-mini','gpt-4o-mini','gpt-4.1-mini','b/gemini-3','c/claude-haiku-20251001','claude-haiku','deepseek-v3']
+    .map(id => ({id}))
+  const suggest = runInNewContext(html.slice(start, end) + 'suggestions')
+  assert.deepEqual(Array.from(suggest(rows)), [rows[0],rows[3],rows[4],rows[6]])
+  assert.deepEqual(Array.from(suggest(rows.slice(0,3))), [rows[0],rows[2]])
+})
