@@ -1093,6 +1093,8 @@ body:has(.dash #loading:not([hidden])) .site{display:none}
 #measure>*{display:block;background:transparent;color:var(--muted);border-radius:0;text-align:left;margin:0;font:500 13px/1.5 var(--sans);padding:10px 0;border-bottom:2px solid var(--line)}
 #measure strong{display:block;color:var(--fg);font:500 clamp(21px,2.2vw,34px)/1.5 var(--sans);letter-spacing:-.045em;font-variant-numeric:tabular-nums}
 #measure button:hover,#measure [aria-pressed=true]{border-color:var(--orange);color:var(--term)}
+.chart[hidden]+.axis{display:none}
+#emptyPlot{padding:28px 10px;text-align:center;background:var(--bg);border-radius:8px;color:var(--muted)}
 .chart{display:grid;grid-template-columns:auto 1fr;gap:12px}
 #ticks{display:flex;flex-direction:column;justify-content:space-between;text-align:right;font:11px var(--mono);color:var(--muted);margin:-6px 0}
 #plot{display:flex;height:166px;gap:clamp(3px,.65vw,11px);background:repeating-linear-gradient(to top,var(--line) 0 1px,transparent 1px 25%)}
@@ -1214,7 +1216,7 @@ ${navHtml('/dashboard/')}
       <button data-field="spentUsd" aria-pressed="false">Recorded cost<strong id="spent">—</strong></button>
       <div>Routing savings<strong id="saved">—</strong></div>
     </div>
-    <div class="chart"><div id="ticks" aria-hidden="true"></div><div id="plot" role="group" aria-label="Activity over time"></div></div>
+    <p id="emptyPlot" role="status" hidden></p><div class="chart"><div id="ticks" aria-hidden="true"></div><div id="plot" role="group" aria-label="Activity over time"></div></div>
     <div class="bar axis"><span id="startTime"></span><output id="reading"></output><span id="endTime"></span></div>
     <p class="note" id="baseline"></p>
   </div>
@@ -1407,6 +1409,7 @@ async function load(){
   $('#acct').textContent=data.account.email||'';
   $('#projectName').textContent=previous?'Read-only · '+(data.projectName||data.account.projectLabel||'Older project'):data.projectName||'Personal project';
   $('#integration').hidden=previous;
+  if(previous)$('#integration').parentElement.style.gridTemplateColumns='1fr';
   $('#allProjects').hidden=true;
   const daily=data.daily;
   const capped=Number.isFinite(daily?.capUsd);
@@ -1566,6 +1569,12 @@ function paintPlot(){
   const date=t=>new Date(t).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
   const plot=$('#plot');
   plot.replaceChildren();
+  plot.parentElement.hidden=!peak;
+  $('#emptyPlot').hidden=!!peak;
+  if(!peak){
+    $('#emptyPlot').textContent=!usageData.totals.requests?'No requests in this period.':field==='spentUsd'?'No cost recorded in this period.':'No tokens recorded in this period.';
+    return;
+  }
   const unit=field==='spentUsd'?' cost':' '+field;
   $('#reading').textContent='';
   $('#startTime').textContent=date(buckets[0].at);
@@ -1621,6 +1630,7 @@ async function loadUsage(period){
   const token=++sequence, target=view;
   const active=()=>token===sequence&&target===view&&!$('#member').hidden;
   $('#chartLoading').hidden=false;
+  $('#usage').parentElement.hidden=false;
   $('#usage').textContent='Loading usage…';
   $('#analytics').hidden=$('#byModel').hidden=$('#taskCard').hidden=$('#first').hidden=$('#catalog').hidden=true;
   try{
@@ -1636,7 +1646,8 @@ async function loadUsage(period){
       $('#activity').innerHTML=usageRows(data.surfaces,true);
     }
     $('#usage-window').textContent=data.window;
-    $('#usage').innerHTML=usageRows(data.surfaces)||'No requests in this period.';
+    $('#usage').innerHTML=usageRows(data.surfaces);
+    $('#usage').parentElement.hidden=!data.totals.requests;
   }catch{
     if(!active())return;
     $('#taskCard').hidden=false;
