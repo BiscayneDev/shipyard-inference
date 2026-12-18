@@ -1,571 +1,284 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"/>
-<meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>Shipyard Inference — the inference layer your agents pay for themselves</title>
-<meta name="description" content="One endpoint in front of every model. Routed to the cheapest capable model, failed over automatically, metered per call against a funded payment channel — settled on-chain when you close it."/>
-<link rel="icon" type="image/svg+xml" href="/favicon.svg"/>
-<link rel="preconnect" href="https://fonts.googleapis.com"/>
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
-<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;1,400;1,600&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet"/>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shipyard Inference — One API to keep your agents running</title>
+<meta name="description" content="Access Claude, GPT and Gemini through one API with cost-aware routing, automatic failover and pay-as-you-go USDC. Shipyard keeps prompts and responses out of request logs.">
+<meta property="og:title" content="Shipyard Inference — One API to keep your agents running">
+<meta property="og:image" content="https://shipyard-inference.vercel.app/sextant.webp">
+<link rel="icon" href="/favicon.svg">
+<link rel="alternate" type="text/markdown" href="/agents.md">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap">
 <style>
-  /* ============================================================
-     "THE CROSSING" — cinematic hero: the grainy duotone ship huge
-     and atmospheric in the dark, big Playfair serif, slow parallax
-     drift, quiet mono details. Sexy = scale + mood + restraint.
-     ============================================================ */
-  :root {
-    --night: #050a18;
-    --deep: #0a1226;
-    --mist: #b9c9de;
-    --fade: #8fa3bd;
-    --blue: #6b9ce0;
-    --serif: "Playfair Display", Georgia, serif;
-    --sans: "Inter", -apple-system, sans-serif;
-    --mono: "JetBrains Mono", ui-monospace, monospace;
-  }
-  * { box-sizing: border-box; margin: 0; }
-  html { scroll-behavior: smooth; }
-  body { background: var(--night); color: #e8eef6; font: 16px/1.7 var(--sans); -webkit-font-smoothing: antialiased; overflow-x: hidden; }
+*{box-sizing:border-box}
+:root{--paper:#faf8f1;--ink:#112840;--muted:#47596a;--orange:#ed510f;--line:#122b4129;--mono:"Geist Mono",monospace;--serif:Georgia,"Times New Roman",serif}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 Geist,Arial,sans-serif;letter-spacing:-.014em}
+h1,h2,h3,p,pre,dl,dd{margin:0}
+a{color:inherit;text-decoration:none}
+button{font:inherit;color:inherit}
+button,summary{cursor:pointer}
+a,button{transition:color .18s,background .18s}
+:focus-visible{outline:3px solid var(--orange);outline-offset:4px}
+a:hover,summary:hover,button:hover{color:#a73909}
+.wrap{width:min(87%,1280px);margin:auto}
+.bar,.links,.brand,nav,.btn,.label,.row,.tabs{display:flex;align-items:center;gap:10px}
+.bar,.row{justify-content:space-between}
+.bar{font-size:14px;font-weight:500;padding-block:24px;flex-wrap:wrap}
+header{border-bottom:1px solid var(--line)}
+.brand{font:bold 25px/1 var(--serif);letter-spacing:-.055em}
+nav,.links{gap:clamp(18px,2.1vw,32px)}
+.links{flex-wrap:wrap;font-size:15px;font-weight:500}
+.btn{background:var(--ink);color:white;border:none;border-radius:8px;padding:0 22px;min-height:48px;font-size:15px;font-weight:500;justify-content:center}
+.btn:hover{background:#244766;color:white}
+.bar .btn{min-height:41px;padding:0 17px;font-size:14px}
+.hero,.pair{display:grid;align-items:center;justify-content:space-between}
+.hero{grid-template-columns:45% 55%;padding-block:clamp(56px,5.9vw,96px)}
+img{display:block;width:106%;height:auto;mix-blend-mode:multiply}
+h1,h2{font:400 clamp(41px,4.25vw,64px)/1.02 var(--serif);letter-spacing:-.06em}
+h1{font-size:clamp(58px,6.2vw,91px)}
+h2{margin-bottom:24px}
+p{color:var(--muted)}
+.hero p,h2+p{max-width:23em;font-size:clamp(17px,1.35vw,20px)}
+.hero p{margin-block:25px 32px}
+.label{font:500 11px/1.5 var(--mono);text-transform:uppercase;letter-spacing:.14em;margin-bottom:19px;width:fit-content}
+.label:before{content:"";width:26px;height:2px;background:var(--orange)}
+.pair{grid-template-columns:42% 52%;padding-block:clamp(70px,7vw,108px)}
+.pair .links{margin-top:24px}
 
-  /* ---- the film grain over everything (subtle, static) ---- */
-  body::after {
-    content: ""; position: fixed; inset: -50%; z-index: 40; pointer-events: none; opacity: .22;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.05'/%3E%3C/svg%3E");
-    mix-blend-mode: overlay;
-  }
+.sheet{border:1px solid var(--line);background:var(--paper);padding:clamp(20px,2.2vw,34px);border-radius:16px;box-shadow:0 15px 45px #132c4610;min-width:0}
+h3{font-size:20px;letter-spacing:-.035em;font-weight:550}
+code,pre{font: .9em/1.6 var(--mono)}
+.tabs{flex-wrap:wrap;gap:4px}
+button{background:none;border:0;padding:0}
+.tabs button,.copy{font-size:14px;padding:9px 13px;border-radius:7px;font-weight:500}
+.tabs [aria-pressed=true]{background:var(--ink);color:white}
+.row{flex-wrap:wrap;font-size:14px}
+small{display:block;font-size:13px;color:var(--muted)}
+small{margin-top:12px}
+[hidden]{display:none!important}
+.promise{background:#efeee6;border-block:1px solid var(--line)}
+.promise .wrap{display:grid;grid-template-columns:repeat(3,1fr);gap:5%;padding-block:42px}
+.promise h3{font-size:18px}
+.promise p{margin-top:7px;font-size:15px}
+.promise a{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.picker{display:flex;align-items:center;gap:14px;margin-bottom:22px;font-size:14px}
+select{flex:1;min-width:0;max-width:100%;border-radius:7px;border:1px solid var(--line);color:var(--paper);background:#112840;font:inherit;padding:11px;cursor:pointer}
+#model-note{margin:-10px 0 22px;overflow-wrap:anywhere}
+pre span{color:#ffbe92}
+article+article,details+details{margin-top:23px;padding-top:23px;border-top:1px solid var(--line)}
+article p,details p{margin-top:7px}
+article a,details a,.note a{text-decoration:underline;text-underline-offset:3px;color:var(--ink)}
+.night{background:var(--ink);color:var(--paper);--muted:#ccd6df;--line:#ffffff36}
+.night a:hover,.night button:hover{color:#ffbe92}
+.night .sheet{background:#0b2035}
+.night .tabs [aria-pressed=true]{background:var(--paper);color:var(--ink)}
+.copy{color:#ffbe92;border:1px solid var(--line)}
+pre{margin-top:19px;padding-top:20px;border-top:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;tab-size:2}
+summary{display:flex;align-items:center;justify-content:space-between;gap:14px;font-weight:550;font-size:19px;letter-spacing:-.025em;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary:after{content:"+";font:24px/1 var(--mono)}
+details[open] summary:after{content:"−"}
+footer{border-top:1px solid var(--line)}
+footer.bar{padding-block:35px;gap:24px}
+footer .links{font-size:14px;gap:18px}
+@media(max-width:1060px){
+.wrap{width:91%}nav{gap:17px}.brand{font-size:22px}
+.hero img{width:103%}.hero .links{gap:16px}
+}
+@media(max-width:920px){
+header nav{order:3;width:100%;justify-content:space-between;gap:10px}
+header.bar{padding:17px 0 5px}nav a{display:grid;align-items:center;min-height:42px}
+}
+@media(max-width:800px){
+.promise .wrap{grid-template-columns:1fr;gap:24px}
+.wrap{width:min(88%,590px)}.hero,.pair{grid-template-columns:100%;gap:36px;padding-block:52px}
+.hero img{width:100%}h1{font-size:clamp(43px,12vw,72px)}h2{font-size:clamp(38px,10vw,55px)}
+.hero p{margin:20px 0 26px}.tabs button,.copy{font-size:13px;padding:9px}
+pre{font-size:13px}.sheet{padding:18px}.hero .btn{padding:0 16px}
+}
+@media(max-width:480px){
+.brand{font-size:20px;gap:6px}.brand svg{width:27px}.bar .btn{min-height:38px;padding:0 12px}
+nav{font-size:13px}.row{gap:12px}.hero .links{font-size:14px;gap:12px}.hero .btn{font-size:14px}
 
-  .wrap { max-width: 1060px; margin: 0 auto; padding: 0 30px; position: relative; z-index: 5; }
-  a { color: inherit; text-decoration: none; }
-
-  nav { position: fixed; top: 0; left: 0; right: 0; z-index: 30;
-    display: flex; justify-content: space-between; align-items: center;
-    padding: 12px 34px; background: rgba(5,10,24,0.82); backdrop-filter: blur(10px);
-    border-bottom: 1px solid rgba(110,130,156,0.14); }
-  .brand { font-family: var(--mono); font-size: 12px; letter-spacing: 0.24em; text-transform: uppercase; color: #cdd9e8; display: inline-flex; align-items: center; min-height: 44px; }
-  nav .links { display: flex; gap: 22px; align-items: center; flex-wrap: wrap; }
-  nav .links a { font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--fade); transition: color .25s ease; display: inline-flex; align-items: center; min-height: 44px; }
-  nav .links a:hover { color: #fff; }
-  @media (max-width: 720px) {
-    nav { padding: 8px 18px; }
-    .brand { font-size: 11px; letter-spacing: 0.16em; }
-    nav .links { gap: 14px; }
-    nav .links a.desk-only { display: none; }
-  }
-
-  /* ============ HERO: the clip first, copy beneath ============ */
-  .hero { position: relative; overflow: hidden; padding: 104px 0 64px; }
-  .hero-copy { position: relative; z-index: 2; max-width: 820px; }
-  .kicker {
-    font-family: var(--mono); font-size: 11px; letter-spacing: 0.3em; text-transform: uppercase;
-    color: #d5e2f0; opacity: 1; margin-bottom: 14px;
-    display: flex; align-items: center; gap: 12px;
-  }
-  .kicker::before { content: ""; width: 34px; height: 1px; background: var(--fade); }
-  h1 {
-    font-family: var(--serif); font-weight: 600;
-    font-size: clamp(28px, 3vw, 40px); line-height: 1.1; letter-spacing: -0.015em;
-    margin-bottom: 10px; text-wrap: balance;
-  }
-  h1 em { font-style: italic; font-weight: 400; color: var(--blue); }
-  .hero-sub { font-size: 14.5px; color: #d3dfec; max-width: 640px; margin-bottom: 16px; font-weight: 400; }
-  .hero-sub b { color: #fff; font-weight: 500; }
-  .cta { display: flex; gap: 22px; align-items: center; flex-wrap: wrap; }
-  .cta .primary {
-    display: inline-flex; align-items: center; min-height: 44px;
-    font-family: var(--mono); font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase;
-    color: #071222; background: #cfe0f2; padding: 11px 22px; border-radius: 999px;
-    transition: background .3s ease, transform .3s ease;
-  }
-  .cta .primary:hover { background: #fff; transform: translateY(-2px); }
-  .cta .quiet { display: inline-flex; align-items: center; min-height: 44px; font-family: var(--mono); font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--fade); border-bottom: 1px solid rgba(110,130,156,0.4); transition: color .25s ease, border-color .25s ease; }
-  .cta .quiet:hover { color: #fff; border-color: #fff; }
-
-  /* ---- the framed clip: the media IS the design, UI only frames it ---- */
-  .media-frame {
-    position: relative; z-index: 2; margin: 0;
-    border: 1px solid rgba(110,130,156,0.28); border-radius: 15px; overflow: hidden;
-    background: #060b1a; box-shadow: 0 50px 90px -40px rgba(0,0,0,0.85);
-  }
-  .media-chrome {
-    display: flex; align-items: center; gap: 8px; padding: 11px 18px;
-    border-bottom: 1px solid rgba(110,130,156,0.14);
-    background: #081022;
-  }
-  .media-chrome i { width: 7px; height: 7px; border-radius: 50%; background: rgba(110,130,156,0.35); }
-  .media-chrome i:first-child { background: var(--blue); box-shadow: 0 0 6px rgba(107,156,224,0.6); }
-  .media-chrome .label { font-family: var(--mono); font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--fade); margin-left: 8px; }
-  .media-chrome .status { margin-left: auto; font-family: var(--mono); font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; color: #b9d4f0; display: flex; align-items: center; gap: 8px; }
-  .media-chrome .status i { width: 5px; height: 5px; background: var(--blue); animation: pulse 2.4s ease-in-out infinite; }
-  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .4; } }
-  @media (prefers-reduced-motion: reduce) { .media-chrome .status i { animation: none; } }
-  .media-frame video { display: block; width: 100%; height: max(46vh, 400px); object-fit: cover; }
-  @media (max-width: 720px) { .media-frame video { height: 38vh; } }
-  .media-caption {
-    display: flex; justify-content: space-between; align-items: baseline; gap: 16px; flex-wrap: wrap;
-    padding: 13px 18px; border-top: 1px solid rgba(110,130,156,0.14); background: rgba(10,18,38,0.35);
-  }
-  .media-caption span, .media-caption figcaption { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--fade); }
-  .media-caption b { color: #d3dfec; font-weight: 500; }
-  .hero-copy { margin-top: 56px; }
-
-  /* scroll cue */
-  .scroll-cue { position: absolute; bottom: 22px; left: 50%; transform: translateX(-50%); z-index: 3;
-    font-family: var(--mono); font-size: 10px; letter-spacing: 0.4em; color: var(--fade); text-transform: uppercase; opacity: .7; }
-
-  /* ============ BELOW THE FOLD: quiet dark editorial ============ */
-  .below { background: linear-gradient(180deg, var(--night), #040814 60%, var(--night)); }
-  section { padding: 90px 0; border-top: 1px solid rgba(110,130,156,0.14); }
-  section:first-child { border-top: 0; }
-  .sec-k { font-family: var(--mono); font-size: 11px; letter-spacing: 0.28em; text-transform: uppercase; color: #8fb3e0; margin-bottom: 18px; }
-  h2 { font-family: var(--serif); font-weight: 600; font-size: clamp(30px, 4vw, 42px); line-height: 1.1; letter-spacing: -0.01em; margin-bottom: 20px; max-width: 640px; }
-  h2 em { font-style: italic; font-weight: 400; color: var(--blue); }
-  section p { color: var(--mist); max-width: 60ch; font-size: 15.5px; margin-bottom: 18px; }
-  section p b { color: #fff; font-weight: 500; }
-
-  .split { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 60px; align-items: center; }
-  @media (max-width: 860px) { .split { grid-template-columns: 1fr; gap: 30px; } }
-
-  .ledger { border: 1px solid rgba(110,130,156,0.28); border-radius: 15px; overflow: hidden; background: #081022; box-shadow: 0 30px 60px -34px rgba(0,0,0,0.8); }
-  .ledger-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 18px; font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--fade); border-bottom: 1px solid rgba(110,130,156,0.14); background: rgba(10,18,38,0.55); }
-  .ledger-row { display: grid; grid-template-columns: 1.4fr 1.2fr auto auto; gap: 12px; padding: 14px 18px; font-family: var(--mono); font-size: 12.5px; color: var(--mist); border-bottom: 1px solid rgba(110,130,156,0.09); align-items: center; }
-  @media (max-width: 560px) {
-    .ledger-row { grid-template-columns: 1fr auto; gap: 6px 12px; padding: 13px 16px; }
-    .ledger-row > span:nth-child(2) { grid-column: 1 / -1; font-size: 11.5px; color: var(--fade); }
-  }
-  .ledger-row:last-child { border-bottom: 0; }
-  .ledger-row .who b { color: #e8eef6; font-weight: 500; }
-  .ledger-row .num { font-family: var(--serif); font-size: 18px; color: #fff; text-align: right; font-variant-numeric: tabular-nums; }
-  .ledger-row .num.blue { color: var(--blue); }
-  .tag { font-size: 10px; letter-spacing: 0.1em; padding: 3px 10px; border-radius: 999px; border: 1px solid rgba(107,156,224,0.45); color: #b5cde8; justify-self: end; text-transform: uppercase; }
-
-  /* ---- Jev live route explorer ---- */
-  .jev-box { margin-top: 22px; padding-top: 18px; border-top: 1px solid rgba(110,130,156,0.16); }
-  .jev-kicker { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--fade); margin-bottom: 10px; }
-  .jev-presets { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
-  .jev-chip {
-    appearance: none; background: rgba(10,18,38,0.55); border: 1px solid rgba(110,130,156,0.28);
-    color: var(--mist); border-radius: 999px; padding: 8px 14px; min-height: 44px;
-    font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; cursor: pointer;
-    transition: border-color .2s ease, color .2s ease, background .2s ease;
-  }
-  .jev-chip:hover { border-color: var(--blue); color: #fff; }
-  .jev-chip.on { background: rgba(107,156,224,0.16); border-color: var(--blue); color: #fff; }
-  .jev-input {
-    width: 100%; min-height: 76px; resize: vertical; background: rgba(5,10,24,0.85);
-    border: 1px solid rgba(110,130,156,0.28); border-radius: 12px; color: #e8eef6;
-    padding: 11px 13px; font: 13px/1.55 var(--mono); outline: none;
-  }
-  .jev-input:focus { border-color: var(--blue); }
-  .jev-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
-  .jev-toggle { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-family: var(--mono); font-size: 11.5px; color: var(--mist); cursor: pointer; }
-  .jev-toggle input { width: 16px; height: 16px; accent-color: var(--blue); }
-  .jev-run {
-    appearance: none; border: 1px solid transparent; border-radius: 999px;
-    background: #cfe0f2; color: #071222; padding: 10px 18px; min-height: 44px;
-    font-family: var(--mono); font-size: 11.5px; font-weight: 500; letter-spacing: 0.14em;
-    text-transform: uppercase; cursor: pointer; transition: background .2s ease;
-  }
-  .jev-run:hover { background: #fff; }
-  .jev-run:disabled { opacity: .55; cursor: default; }
-  .jev-foot { padding: 11px 18px; border-top: 1px solid rgba(110,130,156,0.12); background: rgba(5,10,24,0.45); font-family: var(--mono); font-size: 11px; color: var(--fade); line-height: 1.5; }
-
-  /* ---- Tabbed code snippets & copy button ---- */
-  .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 18px 0 12px; }
-  .tab {
-    appearance: none; background: rgba(10,18,38,0.5); border: 1px solid rgba(110,130,156,0.26);
-    color: var(--fade); border-radius: 999px; padding: 8px 16px; min-height: 44px;
-    font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.12em; text-transform: uppercase;
-    cursor: pointer; transition: color .2s ease, border-color .2s ease, background .2s ease;
-  }
-  .tab:hover { color: #fff; border-color: rgba(110,130,156,0.55); }
-  .tab.on { background: rgba(107,156,224,0.16); color: #fff; border-color: var(--blue); }
-  .codewrap.hide { display: none; }
-  .code { position: relative; background: rgba(10,18,38,0.65); border: 1px solid rgba(110,130,156,0.28); border-radius: 15px; padding: 20px 84px 20px 22px; font-family: var(--mono); font-size: 13px; line-height: 1.85; color: #d7e2f0; overflow-x: auto; white-space: pre; max-width: 720px; }
-  .code .c { color: #8499b5; } .code .k { color: #8fb3e0; } .code .s { color: #b9d4f0; } .code .fn { color: #cfe0f2; }
-  .copy {
-    position: absolute; top: 10px; right: 10px; appearance: none;
-    background: rgba(15,26,48,0.9); border: 1px solid rgba(110,130,156,0.32);
-    color: var(--mist); border-radius: 8px; padding: 6px 12px; min-height: 36px;
-    font-family: var(--mono); font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase;
-    cursor: pointer;
-  }
-  .copy:hover { color: #fff; border-color: #fff; }
-  @media (max-width: 720px) { .copy { min-height: 44px; padding: 8px 13px; } }
-
-  footer { padding: 44px 0 70px; border-top: 1px solid rgba(110,130,156,0.14); color: var(--fade); font-family: var(--mono); font-size: 13px; letter-spacing: 0.08em; }
-
-  /* ---- the ship, atmospheric in the dark: closing band background ---- */
-  .ship-band { position: relative; overflow: hidden; }
-  .ship-band::before {
-    content: ""; position: absolute; inset: 0; pointer-events: none;
-    background: url("ship.png") no-repeat 86% 48% / min(46vw, 560px) auto;
-    image-rendering: pixelated; opacity: 0.42;
-    -webkit-mask-image: radial-gradient(55% 75% at 80% 52%, #000 0%, transparent 72%);
-    mask-image: radial-gradient(55% 75% at 80% 52%, #000 0%, transparent 72%);
-  }
-  @media (max-width: 720px) {
-    .ship-band::before { background-position: 50% 100%; background-size: min(70vw, 340px) auto; opacity: 0.28; }
-  }
-  footer .cols { display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; align-items: flex-start; }
-  footer .flinks { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; }
-  footer a { color: var(--mist); border-bottom: 1px solid rgba(110,130,156,0.3); display: inline-flex; align-items: center; min-height: 36px; }
-  @media (max-width: 720px) { footer a { min-height: 44px; } }
-  footer a:hover { color: #fff; }
+}
+@media(max-width:375px){.brand{font-size:18px}nav a:first-child{display:none}header.bar{width:94%;gap:4px}header .brand{font-size:17px}header .btn{font-size:13px;padding:0 7px}.hero .btn{padding:0 12px}.bar .btn{padding:0 9px}}
+@media(prefers-reduced-motion:reduce){*{transition:none}}
 </style>
 </head>
 <body>
-
-<nav>
-  <a class="brand" href="/">shipyard · inference</a>
-  <div class="links">
-    <a href="#route">route</a><a class="desk-only" href="#reliability">reliability</a><a class="desk-only" href="#models">models</a><a href="/pricing">pricing</a><a href="/connect">connect</a><a class="desk-only" href="/integrations">integrations</a><a class="desk-only" href="/manifesto">manifesto</a><a href="/docs">docs</a><a class="desk-only" href="/agents.md">agents.md</a><a class="desk-only" href="/login">sign in</a>
-  </div>
-</nav>
-
-<!-- ============ HERO ============ -->
-<div class="hero">
-  <div class="wrap">
-    <figure class="media-frame">
-      <div class="media-chrome">
-        <i></i><i></i><i></i>
-        <span class="label">the open sea — routed</span>
-        <span class="status"><i></i> routing live</span>
-      </div>
-      <video autoplay muted loop playsinline preload="metadata" src="ocean.mp4" aria-label="ASCII glyph ocean — every token is cargo"></video>
-      <figcaption class="media-caption">
-        <span>every token is cargo. <b>we run the manifests.</b></span>
-        <span>fig. 01 — the crossing</span>
-      </figcaption>
-    </figure>
-
-    <div class="hero-copy">
-      <div class="kicker">openai-compatible · one endpoint · payment channels</div>
-      <h1>The inference layer that <em>pays for itself.</em></h1>
-      <p class="hero-sub">
-        One endpoint in front of every model — routed to the cheapest capable
-        provider, failed over when one blinks, metered per call against a
-        funded <b>payment channel</b>. Pay per call in USDC over x402. No
-        subscription or seats — just <b>cheaper, more reliable inference</b>.
-      </p>
-      <div class="cta">
-        <a class="primary" href="/connect">connect a wallet →</a>
-        <a class="quiet" href="#route">try live jev router ↓</a>
-        <a class="quiet" href="/portal/">portal (paused) →</a>
-      </div>
+<header class="wrap bar">
+  <a class="brand" href="/">
+    <svg width="35" height="35" viewBox="0 0 40 40" aria-hidden="true" fill="currentColor">
+      <path d="M2 34 34 2v32zm11-5h16V13z" fill-rule="evenodd"/><circle cx="11" cy="11" r="5" fill="#ed510f"/>
+    </svg>Shipyard Inference
+  </a>
+  <nav aria-label="Main"><a href="#models">Models</a><a href="/pricing">Pricing</a><a href="/integrations">Integrations</a><a href="/docs">Docs</a><a href="/login">Sign in</a></nav>
+  <a class="btn" href="#start">Quickstart ↓</a>
+</header>
+<main id="top">
+  <section class="wrap hero">
+    <div>
+      <a class="label" href="https://openshipyard.xyz/">By Open Shipyard</a>
+      <h1>Keep your<br>agents<br><em>running.</em></h1>
+      <p>Claude, GPT and Gemini through one API. Shipyard finds the lowest-cost model that fits the task and can switch providers when one goes down. Pay as you go in USDC.</p>
+      <div class="links"><a class="btn" href="/keys">Get an API key ↗</a><a href="#models">Explore models ↓</a></div>
     </div>
-  </div>
-  <div class="scroll-cue">↓</div>
-</div>
-
-<!-- ============ BELOW ============ -->
-<div class="below">
-  <div class="wrap">
-
-    <section id="route">
-      <div class="split" style="align-items: start;">
-        <div>
-          <div class="sec-k">01 — route</div>
-          <h2>The cheapest capable model. <em>Every call.</em></h2>
-          <p>
-            Auto-tiering per request, circuit breakers per provider, a failover
-            receipt on every response. In the <b>sourced 1M-in + 1M-out example</b>,
-            Haiku 4.5 at $1/$5 is $6.00 vs direct sonnet-4-5 list $3/$15 = $18.00 —
-            up to ~67% on that comparison, with model choice part of the saving
-            (<a href="/compare.md" style="border-bottom:1px solid rgba(110,130,156,0.4);padding:4px 0">compare.md</a>).
-            Your own model stays yours; routing is opt-in.
-          </p>
-
-          <div class="jev-box" id="jev-explorer">
-            <div class="jev-kicker">try live route preview · $0.00 spent</div>
-            <div class="jev-presets" role="tablist" aria-label="Sample agent prompts">
-              <button type="button" class="jev-chip on" data-preset="ping_tools">01 · ping + 8 tools</button>
-              <button type="button" class="jev-chip" data-preset="triage">02 · pr diff summary</button>
-              <button type="button" class="jev-chip" data-preset="frontier">03 · x402 state spec</button>
-              <button type="button" class="jev-chip" data-preset="ack">04 · simple ack</button>
-            </div>
-            <textarea id="jev-prompt" class="jev-input" maxlength="600" aria-label="Prompt to classify">hey — quick status check, are you online?</textarea>
-            <div class="jev-bar">
-              <label class="jev-toggle">
-                <input type="checkbox" id="jev-tools" checked/>
-                <span>Attach 8 agent tool schemas</span>
-              </label>
-              <button type="button" id="jev-submit" class="jev-run">inspect route →</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="ledger" aria-live="polite">
-          <div class="ledger-head">
-            <span>live route receipt · model: "auto"</span>
-            <span id="jev-engine">jev-1.13.0 · ready</span>
-          </div>
-          <div class="ledger-row">
-            <span class="who"><b>tier judgment</b></span>
-            <span id="jev-why">task-aware vs. naive tool check</span>
-            <span class="num blue" id="jev-tier">economy</span>
-            <span class="tag" id="jev-naive">naive: standard</span>
-          </div>
-          <div class="ledger-row">
-            <span class="who"><b id="jev-model">claude-haiku-4-5</b></span>
-            <span id="jev-provider">selected primary candidate</span>
-            <span class="num" id="jev-rates">$1 / $5</span>
-            <span class="tag" id="jev-conf">jev</span>
-          </div>
-          <div class="ledger-row">
-            <span class="who"><b>failover ladder</b></span>
-            <span id="jev-failover">healthy backup candidates</span>
-            <span class="num" id="jev-latency">—</span>
-            <span class="tag">ready</span>
-          </div>
-          <div class="ledger-row">
-            <span class="who"><b>1M in + 1M out</b></span>
-            <span>vs. sonnet-4-5 list ($18.00)</span>
-            <span class="num blue" id="jev-compare">$6.00</span>
-            <span class="tag">0% markup</span>
-          </div>
-          <div class="jev-foot" id="jev-note">
-            Naive routers escalate to <b>standard</b> whenever agent tools are attached. TypeSafe Jev judges the task itself — keeping trivial turns on <b>economy</b>.
-          </div>
-        </div>
+    <img src="/sextant.webp" width="1536" height="1024" alt="A sextant resting on a nautical chart with a ship on the horizon">
+  </section>
+  <section class="promise" aria-label="Gateway features">
+    <div class="wrap">
+      <div><h3>Automatic failover</h3><p>If a provider times out or hits a rate limit, Shipyard can retry on another eligible route.</p></div>
+      <div><h3>Zero prompt retention in logs</h3><p>Shipyard logs usage and cost without storing prompts or answers. <a href="/pricing">Provider policies vary ↗</a></p></div>
+      <div><h3>Pay per call</h3><p>Use a capped API key or pay directly from a Solana wallet. <a href="#payments">See payment options ↓</a></p></div>
+    </div>
+  </section>
+  <section id="models" class="wrap pair">
+    <div id="route">
+      <div class="label">Model choice</div>
+      <h2>One API.<br><em>Change models<br>as you go.</em></h2>
+      <p>Your agents can read a long document with Gemini, draft a proposal with Claude and ask GPT to challenge the assumptions. Same client. Same key.</p>
+      <div class="links"><a href="#start">Choose a model ↓</a><a href="/pricing">See all rates ↗</a></div>
+    </div>
+    <div id="reliability">
+      <article><h3>Let Shipyard find the lowest-cost fit</h3><p>Set the model to <code>auto</code>. Shipyard checks what the task needs, including tool support, then compares eligible routes. You can restrict providers or set a minimum capability tier.</p></article>
+      <article><h3>Keep a model you trust</h3><p>Pin a model by ID for work you’ve tested. When another agent reviews the result, you can exclude the first model’s family to get a different perspective.</p></article>
+      <article><h3>See what each call cost</h3><p>Look up the request ID to see which model answered, how long it took and what you paid. Shipyard keeps prompts, answers and tool arguments out of request logs.</p></article>
+    </div>
+  </section>
+  <section class="night" id="start">
+    <div class="wrap pair">
+      <div>
+        <div class="label">Quickstart</div>
+        <h2>Pick a model.<br><em>Keep your code.</em></h2>
+        <p>Choose a model to update the example. Use your existing OpenAI client or connect tools like Claude Code through the Anthropic Messages API.</p>
+        <div class="links"><a href="/playground#route-preview">Preview a route ↗</a><a href="/integrations">Setup guides ↗</a></div>
       </div>
-    </section>
-
-    <section id="reliability">
-      <div class="split">
-        <div>
-          <div class="sec-k">02 — reliability</div>
-          <h2>When a provider blinks, <em>you don't.</em></h2>
-          <p>
-            Circuit breakers per provider, health tracking, and automatic
-            failover to the next rung — with the full receipt on every
-            response. Your agent never sees a provider outage; it just sees
-            an answer.
-          </p>
-          <p>
-            <b>Request <code>model: auto</code></b> and the gateway tiers,
-            costs, and fails over for you — pinned models stay pinned, and
-            local Ollama traffic always runs free.
-          </p>
+      <div class="sheet">
+        <div id="model-settings">
+          <label class="picker">Model
+            <select id="model"><option value="auto">Auto · Shipyard router</option></select>
+          </label>
+          <small id="model-note" role="status">Shipyard selects a model for each request.</small>
         </div>
-        <div class="ledger">
-          <div class="ledger-head"><span>failover receipts</span><span>x_shipyard</span></div>
-          <div class="ledger-row"><span class="who"><b>openai</b> → <b>nous</b></span><span>circuit open</span><span class="num">312<small style="font-size:11px">ms</small></span><span class="tag">ok</span></div>
-          <div class="ledger-row"><span class="who"><b>sonnet-4-5</b> → <b><a href="/compare.md" style="border-bottom:1px solid rgba(110,130,156,0.4)">haiku-4-5</a></b></span><span>1M in + 1M out · list</span><span class="num">up to ~67%</span><span class="tag">src</span></div>
-          <div class="ledger-row"><span class="who"><b>local</b> / ollama</span><span>free tier</span><span class="num">$0.00</span><span class="tag">free</span></div>
+        <div class="row">
+          <div class="tabs" role="group" aria-label="Code language">
+            <button aria-pressed="true">Python</button><button aria-pressed="false">TypeScript</button><button aria-pressed="false">curl</button><button aria-pressed="false">CLI</button>
+          </div>
+          <button class="copy" type="button">Copy</button>
         </div>
-      </div>
-    </section>
-
-    <section id="models">
-      <div class="sec-k">03 — models</div>
-      <h2>One endpoint. <em>Every model.</em></h2>
-      <p>
-        Drop-in for anything that speaks OpenAI — Claude Code, your own
-        agents, plain curl. Anthropic, OpenAI, OpenRouter, and
-        Nous/Hermes behind one interface, plus your local models for free.
-        Keep your own model and API keys; routing is strictly opt-in.
-      </p>
-      <div class="tabs">
-        <button class="tab on" data-tab="cli">cli</button>
-        <button class="tab" data-tab="sdk">python sdk</button>
-        <button class="tab" data-tab="curl">curl</button>
-      </div>
-      <div class="codewrap" data-pane="cli">
-        <div class="code" id="cli"><button class="copy" data-target="cli">copy</button><span class="c"># issues an sk-shipyard key + a status line — model untouched</span>
-npx shipyard-inference <span class="k">connect</span> --url <span class="s" id="b0">https://shipyard-inference.vercel.app</span></div>
-      </div>
-      <div class="codewrap hide" data-pane="sdk">
-        <div class="code" id="sdk"><button class="copy" data-target="sdk">copy</button><span class="k">from</span> openai <span class="k">import</span> OpenAI
+        <pre><code>import os
+from openai import OpenAI
 
 client = OpenAI(
-    base_url=<span class="s" id="b1">"https://shipyard-inference.vercel.app/v1"</span>,
-    api_key=<span class="s">"sk-shipyard-…"</span>,  <span class="c"># your key from `connect`</span>
+    base_url="https://shipyard-inference.vercel.app/v1",
+    api_key=os.environ["SHIPYARD_API_KEY"],
 )
-resp = client.chat.completions.<span class="fn">create</span>(
-    model=<span class="s">"auto"</span>,  <span class="c"># cheapest capable model, chosen per call</span>
-    messages=[{<span class="s">"role"</span>: <span class="s">"user"</span>, <span class="s">"content"</span>: <span class="s">"hello from my agent"</span>}],
+
+response = client.chat.completions.create(
+    model="<span>auto</span>",
+    messages=[{"role": "user", "content": "Hello"}],
 )
-<span class="fn">print</span>(resp.choices[0].message.content)</div>
+print(response.choices[0].message.content)</code></pre>
+        <pre hidden><code>import OpenAI from "openai"
+
+const client = new OpenAI({
+  baseURL: "https://shipyard-inference.vercel.app/v1",
+  apiKey: process.env.SHIPYARD_API_KEY,
+})
+
+const response = await client.chat.completions.create({
+  model: "<span>auto</span>",
+  messages: [{ role: "user", content: "Hello" }],
+})
+console.log(response.choices[0].message.content)</code></pre>
+        <pre hidden><code>curl https://shipyard-inference.vercel.app/v1/chat/completions \
+  -H "Authorization: Bearer $SHIPYARD_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"<span>auto</span>","messages":[{"role":"user","content":"Hello"}]}'</code></pre>
+        <pre hidden><code>npx shipyard-inference connect --url https://shipyard-inference.vercel.app</code></pre>
+        <small>Set SHIPYARD_API_KEY in your environment. Keep it out of browser code.</small>
       </div>
-      <div class="codewrap hide" data-pane="curl">
-        <div class="code" id="curl"><button class="copy" data-target="curl">copy</button><span class="c"># or curl it directly</span>
-curl <span class="s" id="b2">https://shipyard-inference.vercel.app/v1/chat/completions</span> \
-  -H <span class="s">"authorization: Bearer ***"</span> \
-  -H <span class="s">"content-type: application/json"</span> \
-  -d <span class="s">'{"model":"auto","messages":[{"role":"user","content":"hi"}]}'</span></div>
-      </div>
-    </section>
-
-    <section id="settle">
-      <div class="split">
-        <div>
-          <div class="sec-k">04 — pricing</div>
-          <h2>Fund a channel. <em>Settle once.</em></h2>
-          <p>
-            Pay per call in USDC over x402. No subscription or seats. Fund a
-            payment channel once in <b>USDC</b> — every call then draws it down off-chain at
-            the routed rate listed below, and closing the channel settles the whole
-            session in <b>one on-chain transaction</b>. Spend ceilings per key
-            so a runaway agent can't drain you.
-          </p>
-        </div>
-        <div class="ledger">
-          <div class="ledger-head"><span>runs where you want</span><span>no middleman</span></div>
-          <div class="ledger-row"><span class="who"><b>your box</b> / ollama</span><span>local models</span><span class="num">$0.00</span><span class="tag">free</span></div>
-          <div class="ledger-row"><span class="who"><b>cloud burst</b></span><span>when local isn't enough</span><span class="num">auto</span><span class="tag">routed</span></div>
-          <div class="ledger-row"><span class="who"><b>open channel</b></span><span>fund once, USDC escrowed</span><span class="num">x402</span><span class="tag">upto</span></div>
-          <div class="ledger-row"><span class="who"><b>close &amp; settle</b></span><span>one on-chain settle for the draw</span><span class="num">1 tx</span><span class="tag">settle</span></div>
-        </div>
-      </div>
-    </section>
-
-    <section id="try" class="ship-band" style="padding-bottom: 140px;">
-      <div class="sec-k">05 — connect</div>
-      <h2>Change one URL. <em>Keep your model.</em></h2>
-      <div class="code"><span class="c"># issues an sk-shipyard key + a status line — model untouched</span>
-npx shipyard-inference <span class="k">connect</span> --url <span class="s" id="b3">https://shipyard-inference.vercel.app</span></div>
-    </section>
-
-    <footer>
-      <div class="cols">
-        <div>shipyard · inference — built for the agent stack. framework-agnostic by design.
-          <div class="flinks" style="margin-top:8px;opacity:.85"><span>for agents:</span> <a href="/agents.md">agents.md</a> <a href="/llms.txt">llms.txt</a> <a href="/SKILL.md">SKILL.md</a> <a href="/docs">docs</a></div>
-          <div style="margin-top:10px;font-size:11.5px;opacity:.7">coming later: idle-wait sponsored lines (<a href="/advertise">tender</a>) · family: <a href="https://openshipyard.xyz">openshipyard</a> · <a href="https://dock-harness.vercel.app">dock</a> · <a href="https://www.getdinghy.sh">dinghy</a></div>
-        </div>
-        <div class="flinks">
-          <a href="https://github.com/BiscayneDev/shipyard-inference" target="_blank" rel="noopener">github</a>
-          <a href="/pricing">pricing</a>
-          <a href="/dashboard/">dashboard</a>
-          <a href="/manifesto">manifesto</a>
-          <a href="/portal/">portal (paused)</a>
-          <a href="/login">sign in</a>
-        </div>
-      </div>
-    </footer>
-  </div>
-</div>
-
-
+    </div>
+  </section>
+  <section class="wrap pair" id="payments">
+    <div>
+      <div class="label">Access and payments</div>
+      <h2>Pay as<br><em>you go.</em></h2>
+      <p>A small task can run thousands of times. Set a daily project limit or let an agent pay in USDC on Solana as it works. No subscription required.</p>
+      <div class="links"><a href="/connect">Connect a wallet ↗</a><a href="/agents.md">Agent guide ↗</a></div>
+    </div>
+    <div>
+      <details open><summary>API keys for your team</summary><p>Self-serve keys start with a $5 daily project limit. <a href="/keys">Create a key</a> or <a href="/me">review usage</a> before adding another workload.</p></details>
+      <details><summary>Metered usage with x402</summary><p>Pay for the tokens your agent uses. Fund a channel once, draw down the balance across requests and settle when the channel closes.</p></details>
+      <details><summary>Fixed-price calls with MPP</summary><p>The current MPP offer is 0.001 USDC per chat completion. Send <code>Accept-Payment: solana/charge</code> on both requests and verify the quoted price before authorizing payment. See the <a href="/openapi.json">OpenAPI specification</a> for the payment headers.</p></details>
+    </div>
+  </section>
+</main>
+<footer class="wrap bar">
+  <a class="brand" href="https://openshipyard.xyz/">Open Shipyard ↗</a>
+  <div class="links"><a href="/docs">Docs</a><a href="/dashboard/">Dashboard</a><a href="/manifesto">Manifesto</a><a href="/agents.md">Agents</a><a href="/llms.txt">llms.txt</a><a href="/SKILL.md">SKILL.md</a><a href="https://github.com/BiscayneDev/shipyard-inference">GitHub ↗</a></div>
+</footer>
 <script>
-  // Fill snippets with the live origin so copy-paste is correct on any deploy.
-  const origin = window.location.origin;
-  const set = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
-  set('b0', origin);
-  set('b1', '"' + origin + '/v1"');
-  set('b2', origin + '/v1/chat/completions');
-  set('b3', origin);
-
-  // Tabbed code panes.
-  document.querySelectorAll('.tab').forEach((tab) => {
-    tab.addEventListener('click', () => {
-      document.querySelectorAll('.tab').forEach((t) => t.classList.remove('on'));
-      tab.classList.add('on');
-      document.querySelectorAll('[data-pane]').forEach((p) => p.classList.toggle('hide', p.dataset.pane !== tab.dataset.tab));
-    });
-  });
-
-  // Copy buttons.
-  document.querySelectorAll('.copy').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const el = document.getElementById(btn.dataset.target);
-      navigator.clipboard.writeText(el.innerText).then(() => {
-        const t = btn.textContent; btn.textContent = 'copied'; setTimeout(() => (btn.textContent = t), 1200);
-      });
-    });
-  });
-
-  // Live zero-login Jev route explorer (/api/demo/route).
-  const PRESETS = {
-    ping_tools: {
-      prompt: 'hey — quick status check, are you online?',
-      tools: true,
-    },
-    triage: {
-      prompt: 'Summarize the breaking API changes in this 40-line TypeScript diff and draft a 3-bullet release note.',
-      tools: false,
-    },
-    frontier: {
-      prompt: 'Design an idempotent x402 payment-channel settlement state machine handling Solana blockhash expiry, partial retries, and dispute proofs.',
-      tools: true,
-    },
-    ack: {
-      prompt: 'Got it, thanks — archive the thread.',
-      tools: false,
-    },
-  };
-  const promptEl = document.getElementById('jev-prompt');
-  const toolsEl = document.getElementById('jev-tools');
-  const submitEl = document.getElementById('jev-submit');
-
-  async function runRoutePreview() {
-    if (!promptEl || !submitEl) return;
-    const text = promptEl.value.trim();
-    if (!text) return;
-    submitEl.disabled = true;
-    submitEl.textContent = 'routing…';
-    try {
-      const res = await fetch('/api/demo/route', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ prompt: text, toolsAttached: Boolean(toolsEl && toolsEl.checked) }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
-      set('jev-tier', data.tier || 'standard');
-      set('jev-naive', 'naive: ' + (data.structural_tier || data.tier || 'standard'));
-      set('jev-model', (data.selected && data.selected.model) || 'auto');
-      set('jev-provider', 'via ' + ((data.selected && data.selected.provider) || 'shipyard'));
-      if (data.selected && typeof data.selected.input_per_1m === 'number' && typeof data.selected.output_per_1m === 'number') {
-        set('jev-rates', '$' + data.selected.input_per_1m + ' / $' + data.selected.output_per_1m);
-      } else {
-        set('jev-rates', 'catalog');
-      }
-      const confPct = typeof data.confidence === 'number' ? Math.round(data.confidence * 100) + '% conf' : data.source;
-      set('jev-conf', confPct || 'routed');
-      const engine = (data.decided_by || data.source || 'router') + (data.cached ? ' · cached' : ' · live');
-      set('jev-engine', engine);
-      set('jev-latency', typeof data.latency_ms === 'number' ? data.latency_ms + 'ms' : '0ms');
-      if (Array.isArray(data.failover_chain) && data.failover_chain.length > 0) {
-        set('jev-failover', data.failover_chain.slice(0, 2).map((f) => f.provider + '/' + f.model).join(' → '));
-      } else {
-        set('jev-failover', 'circuit breaker armed');
-      }
-      if (data.comparison_1m_in_1m_out && typeof data.comparison_1m_in_1m_out.routed_usd === 'number') {
-        set('jev-compare', '$' + data.comparison_1m_in_1m_out.routed_usd.toFixed(2));
-      } else {
-        set('jev-compare', 'auto');
-      }
-      const reasonPct = typeof data.needs_reasoning === 'number' ? ' · reasoning ' + Math.round(data.needs_reasoning * 100) + '%' : '';
-      set('jev-why', (data.source === 'jev' ? 'TypeSafe Jev judgment' : 'structural tier floor') + reasonPct);
-      if (data.tools_attached && data.tier === 'economy' && data.structural_tier !== 'economy') {
-        set('jev-note', '8 tool schemas attached: naive heuristics force ' + data.structural_tier + ', while Jev judged the task itself and kept economy.');
-      } else {
-        set('jev-note', (data.comparison_1m_in_1m_out && data.comparison_1m_in_1m_out.note) || 'Zero markup: every call draws down the metered provider rate.');
-      }
-    } catch (err) {
-      set('jev-note', err && err.message ? err.message : 'Preview temporarily unavailable.');
-    } finally {
-      submitEl.disabled = false;
-      submitEl.textContent = 'inspect route →';
+function tabs(selector, select) {
+  const buttons = document.querySelectorAll(selector + ' .tabs button')
+  buttons.forEach((button,i) => button.onclick = () => {
+    buttons.forEach(b => b.setAttribute('aria-pressed',String(b === button)))
+    select(i)
+  })
+}
+const model = document.querySelector('#model')
+const note = document.querySelector('#model-note')
+const defaultNote = note.textContent
+function populateModels({data}) {
+  const groups = new Map()
+  for (const {id, x_shipyard: meta} of data) {
+    if (!['economy','standard','frontier'].includes(meta?.tier) || !/^[a-zA-Z0-9._:/-]+$/.test(id)) continue
+    const name = id.split('/').pop()
+    const group = /^claude/i.test(name) ? 'Anthropic' : /^gemini/i.test(name) ? 'Google' :
+      /^(gpt|o[0-9])/i.test(name) ? 'OpenAI' : 'Other models'
+    if (!groups.has(group)) {
+      const options = document.createElement('optgroup')
+      options.label = group
+      groups.set(group, options)
     }
+    const option = new Option(id,id)
+    if (Number.isFinite(meta.input_per_mtok) && Number.isFinite(meta.output_per_mtok))
+      option.dataset.rate = '$'+meta.input_per_mtok+' input / $'+meta.output_per_mtok+' output per million tokens'
+    groups.get(group).append(option)
   }
-
-  document.querySelectorAll('.jev-chip').forEach((chip) => {
-    chip.addEventListener('click', () => {
-      document.querySelectorAll('.jev-chip').forEach((c) => c.classList.remove('on'));
-      chip.classList.add('on');
-      const p = PRESETS[chip.dataset.preset];
-      if (p && promptEl && toolsEl) {
-        promptEl.value = p.prompt;
-        toolsEl.checked = p.tools;
-        runRoutePreview();
-      }
-    });
-  });
-  if (submitEl) submitEl.addEventListener('click', runRoutePreview);
-  if (toolsEl) toolsEl.addEventListener('change', runRoutePreview);
+  if (!groups.size) throw new Error('No chat models')
+  model.append(...groups.values())
+}
+fetch('/v1/models').then(response => response.json()).then(populateModels).catch(() => {
+  note.textContent = 'Catalog unavailable. Auto is still available in the code example.'
+})
+model.onchange = () => {
+  document.querySelectorAll('pre code span').forEach(el => el.textContent = model.value)
+  note.textContent = model.value === 'auto' ? defaultNote : model.selectedOptions[0].dataset.rate || 'See pricing for current rates.'
+  copy.textContent = 'Copy'
+}
+const copy = document.querySelector('.copy')
+const panes = document.querySelectorAll('pre')
+tabs('#start',i => {
+  document.querySelector('#model-settings').hidden = i === 3
+  panes.forEach((p,j) => p.hidden = i !== j)
+  copy.textContent = 'Copy'
+})
+copy.onclick = async () => {
+  const code = document.querySelector('pre:not([hidden]) code')
+  try {
+    await navigator.clipboard.writeText(code.textContent)
+    copy.textContent = 'Copied'
+  } catch {
+    const range = document.createRange()
+    range.selectNodeContents(code)
+    window.getSelection().removeAllRanges()
+    window.getSelection().addRange(range)
+    copy.textContent = 'Selected'
+  }
+  setTimeout(()=>copy.textContent = 'Copy',1800)
+}
 </script>
 </body>
 </html>

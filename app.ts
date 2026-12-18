@@ -1278,6 +1278,16 @@ ${TERMINAL_FONTS}
 #warn{font-family:var(--mono);font-size:12px;color:var(--amber);min-height:16px}
 </style></head><body><div class="wrap">
 ${navHtml('playground')}
+<details id="route-preview" class="pgcard">
+  <summary>Preview automatic routing · Free</summary>
+  <p class="note">See which model Shipyard would choose before you run a completion. Use a non-sensitive example. No key or wallet needed.</p>
+  <form id="preview-form">
+    <textarea id="preview-prompt" rows="3" maxlength="600" required aria-label="Task to preview" placeholder="Describe a task for your agent"></textarea>
+    <label><input id="preview-tools" type="checkbox"/> Include sample tools</label>
+    <button type="submit">Preview route</button>
+    <p role="status" class="note"></p>
+  </form>
+</details>
 <span class="pill"><span class="blip"></span> one prompt · up to three models · real billed calls</span>
 <h1>Run it once. <em>Compare three ways.</em></h1>
 <p class="sub">The same prompt goes to every model you pick — each through the real gateway on the explicit-model path, each a live, metered, per-call settle in USDC. Cards show time-to-first-token, tokens, and actual billed cost from the x_shipyard receipt.</p>
@@ -1295,6 +1305,55 @@ ${modelChecks}
 <script type="module">
 import { MAX_PLAYGROUND_MODELS, pickModels, runModelStream } from '/playground-core.js';
 const $=s=>document.querySelector(s);
+const preview=$('#preview-form');
+function openPreview(){
+  if(location.hash==='#route-preview') $('#route-preview').open=true;
+}
+openPreview();
+window.addEventListener('hashchange',openPreview);
+let activePreview;
+const statusLine=preview.querySelector('[role=status]');
+const previewButton=preview.querySelector('button');
+preview.oninput=()=>{
+  activePreview?.abort();
+  activePreview=undefined;
+  statusLine.textContent='';
+  previewButton.disabled=false;
+};
+preview.onsubmit=async event=>{
+  event.preventDefault();
+  const prompt=$('#preview-prompt').value.trim();
+  if(!prompt){statusLine.textContent='Enter a task first.';return}
+  activePreview?.abort();
+  const request=new AbortController();
+  activePreview=request;
+  const timer=setTimeout(()=>request.abort(),15000);
+  previewButton.disabled=true;
+  statusLine.textContent='Checking the route…';
+  try {
+    const response=await fetch('/api/demo/route',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({prompt,toolsAttached:$('#preview-tools').checked}),signal:request.signal
+    });
+    if(activePreview!==request)return;
+    if(response.status===429){statusLine.textContent='Preview limit reached. Try again in a minute.';return}
+    if(!response.ok)throw new Error();
+    const data=await response.json();
+    if(activePreview!==request)return;
+    const m=data.selected;
+    const lines=[m.model||'Auto',m.provider,data.tier];
+    if(Number.isFinite(m.input_per_1m)&&Number.isFinite(m.output_per_1m)){
+      lines.push('$'+m.input_per_1m+' input / $'+m.output_per_1m+' output per million tokens');
+    }
+    if(data.failover_chain?.length)lines.push('Fallback options: '+data.failover_chain.map(f=>f.model||f.provider).join(', '));
+    statusLine.textContent=lines.join(' · ');
+  } catch {
+    if(activePreview===request)statusLine.textContent='Preview unavailable. Try again.';
+  } finally {
+    clearTimeout(timer);
+    if(activePreview===request)previewButton.disabled=false;
+  }
+};
 let picked=[];
 function syncSelection(){
   const checked=Array.from(document.querySelectorAll('.mopt input')).filter(function(b){return b.checked});

@@ -1,27 +1,25 @@
-# Shipyard Inference — the inference layer your agents pay for themselves
+# Shipyard Inference — One API to keep your agents running
 
-One endpoint in front of every model — routed to the cheapest capable provider, failed over when one blinks, metered per call against a funded payment channel. Pay per call in USDC over x402. No subscription or seats.
+Use one API for multiple providers. Point an OpenAI client at `https://shipyard-inference.vercel.app/v1` with a Shipyard key. The gateway supports Chat Completions, Responses and Anthropic Messages.
 
-Base URL: `https://shipyard-inference.vercel.app`. Gateway: `/v1` (OpenAI-compatible). `GET /v1/models` is public.
+## Routing and reliability
 
-## Route
+Use `model: "auto"` for cost-aware routing by capability. The router can fail over when a provider is unavailable. Use a known catalog ID to pin a model. For a second opinion, use `shipyard.exclude_families` with automatic routing. The public route preview at `/playground#route-preview` estimates a route without running a completion.
 
-The cheapest capable model, every call. Auto-tiering per request, circuit breakers per provider, a failover receipt on every response. Request `model: "auto"` and the gateway tiers, costs, and fails over for you; a pinned model stays pinned. Local Ollama traffic runs free.
+## Models and receipts
 
-## Reliability
+Check `GET /v1/models` for current IDs, model capabilities, rates and retention information. Check the receipt for usage and cost. Look up recent request metadata with `GET /v1/requests/:id`. Shipyard request logs exclude prompts, responses and tool arguments. Upstream retention policies vary by route.
 
-When a provider blinks, you don't. Circuit breakers, health tracking, and automatic failover to the next rung, with the full receipt on every response.
+## Choose a model
 
-## Models
-
-Anthropic, OpenAI, OpenRouter, Nous/Hermes, and local models behind one OpenAI-compatible interface. Your own model and keys stay yours — routing is opt-in.
+The examples at `/#start` use the current chat catalog. Select a model to update the Python, TypeScript and curl examples. In the Playground, preview automatic routing for free or compare up to three models with billed calls.
 
 ## Connect
 
-Change one URL and one key. `base_url = "https://shipyard-inference.vercel.app/v1"`, `api_key = <your existing key>`, `model: "auto"`. Get a key at `/keys` (self-serve, $5/day spend cap by default); `/portal/` is 503. Wallet-signed and operator-issued keys are also available. Agents should read `/agents.md` for the full x402 funding procedure.
+Get a key at `/keys`. Self-serve keys start with a $5 daily project limit by default. See `/integrations` for setup guides and `/docs/quickstart.md` for SDK examples.
 
 ## Pricing
 
-Fund a channel once in USDC; every call draws down off-chain at the routed list price, and closing the channel settles the session in one on-chain transaction. Pay per call in USDC over x402. No subscription or seats. Per-key spend ceilings keep a runaway agent contained.
+For wallet payments in USDC on Solana, x402 is metered by default. A channel can cover multiple requests before settlement. For an optional fixed-price MPP chat completion, send `Accept-Payment: solana/charge` on the initial and authenticated requests. Verify the current offer before paying. See `/openapi.json` and `/agents.md` for payment and authorization details.
 
-Markdown twins: `/index.md`, `/pricing.md`, `/connect.md`, `/manifesto.md`, `/compare.md`, `/docs/quickstart.md`. Machine-readable discovery: `/llms.txt`, `/agents.md`, `/SKILL.md`, `/openapi.json`.
+More resources at `/pricing.md`, `/connect.md`, `/manifesto.md`, `/compare.md`, `/llms.txt` and `/SKILL.md`.

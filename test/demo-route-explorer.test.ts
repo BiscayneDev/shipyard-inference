@@ -52,5 +52,16 @@ test('POST /api/demo/route previews auto-tier routing at $0 completion spend and
   const home = await app.request('/')
   assert.equal(home.status, 200)
   const html = await home.text()
-  assert.ok(html.includes('id="jev-explorer"'), 'landing renders live Jev route explorer')
+  assert.match(html, /id="model"/)
+  assert.ok(html.includes("fetch('/v1/models')"))
+  assert.doesNotMatch(html, /All Sonnet|Simulated mix/)
+  assert.ok(html.includes('/playground#route-preview'))
+  assert.ok(!html.includes('/api/demo/route'))
+  const playground = await (await app.request('/playground')).text()
+  assert.ok(playground.includes('id="preview-form"'))
+  assert.ok(playground.includes("fetch('/api/demo/route'"))
+  for (const link of ['/keys', '/integrations', '/docs', '/pricing', '/agents.md', '/openapi.json']) {
+    assert.ok(html.includes('href="' + link + '"'), link)
+  }
+  assert.doesNotMatch(html, /\bjev\b/i)
 })
