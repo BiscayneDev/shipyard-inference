@@ -203,3 +203,72 @@ footer{margin-top:42px;color:var(--muted);padding:24px 0;border-top:1px solid va
 .signin .quiet{padding:10px 4px;font-size:13px}
 .signin .quiet:hover{background:var(--panel2)}
 @media(max-width:420px){.embedded .card{padding-inline:18px}.embedded .card h1{font-size:32px}}
+
+/* Signed-in workspace */
+body.console-mode{padding-left:232px}
+.console-mode .site,.console-mode footer,.console-dashboard .dash .views,.console-dashboard #clientsLink{display:none}
+.console-mode>.wrap:not(.dash){padding-top:36px}
+.console-shell{font:14px/1.4 var(--sans);color:var(--fg)}
+.console-shell button,.console-shell a,.console-shell summary{
+  display:flex;align-items:center;justify-content:flex-start;gap:12px;margin:0;
+  font:500 14px/1.4 var(--sans);color:inherit;text-decoration:none;background:none;
+  border:none;padding:10px 12px;border-radius:8px;transition:background .17s ease,color .17s ease;
+}
+.console-shell svg{flex:none}
+.console-shell button:hover,.console-shell a:not(.brand):hover,.console-shell summary:hover{background:#1128400c;color:var(--fg)}
+.console-shell .brand{gap:6px;font:bold 17px/1 var(--serif);letter-spacing:-.055em;white-space:nowrap;padding:0}
+.console-shell .brand svg{width:27px;height:27px}
+.console-rail{
+  position:fixed;inset:0 auto 0 0;width:232px;z-index:20;background:#f2f1e9;
+  display:flex;flex-direction:column;padding:0 14px;border-right:1px solid var(--line);
+}
+.console-top,.console-mast button{display:none}
+.console-mast{display:flex;align-items:center;justify-content:space-between;min-height:78px;padding:0 5px}
+.console-rail nav{flex:1;overflow-y:auto;padding:0 5px 24px;margin:0 -5px;scrollbar-width:thin}
+.console-rail nav span{
+  display:block;font:500 10px/1.4 var(--mono);letter-spacing:.12em;text-transform:uppercase;
+  color:var(--muted);margin:28px 12px 10px;
+}
+.console-rail nav>span:first-child{margin-top:10px}
+.console-rail nav a{position:relative;margin-bottom:3px;color:var(--muted)}
+.console-rail nav a[aria-current],.console-rail nav a[aria-current]:hover{
+  background:var(--panel);box-shadow:0 1px 3px #11284010,inset 0 0 0 1px #11284010;color:var(--fg);font-weight:600
+}
+.console-rail nav a[aria-current] svg{color:var(--term)}
+.console-rail details{position:relative;border-top:1px solid var(--line);padding:12px 0 max(12px,env(safe-area-inset-bottom))}
+.console-rail summary{list-style:none;padding:8px;gap:10px}
+.console-rail summary::-webkit-details-marker{display:none}
+.console-rail summary b{display:grid;place-items:center;flex:none;width:31px;height:31px;border-radius:50%;background:var(--fg);color:var(--panel)}
+.console-rail summary span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.console-rail details>div{
+  position:absolute;bottom:100%;left:0;right:0;padding:6px;background:var(--panel);
+  border-radius:12px;border:1px solid var(--line);box-shadow:0 8px 32px #11284015;
+}
+.console-rail details p{color:var(--muted);font-size:13px;margin:0;padding:10px;border-bottom:1px solid var(--line)}
+.console-rail details button{width:100%;margin-top:4px}
+@media(max-width:900px){
+  body.console-mode{padding-left:0}
+  .console-mode>.wrap:not(.dash){padding-top:24px}
+  .console-top{display:flex;align-items:center;gap:6px;position:sticky;top:0;z-index:20;height:60px;padding:0 12px;background:var(--bg);border-bottom:1px solid var(--line)}
+  .console-mode .console-shell{display:contents}
+  .console-mast button{display:flex}
+  .console-mast{min-height:60px}
+  .console-shell button{min-height:44px}
+  .console-shell dialog{
+    margin:0;padding:0;border:0;max-height:none;height:100dvh;width:min(290px,100vw);max-width:none;color:inherit
+  }
+  .console-shell dialog::backdrop{background:#11284066}
+  .console-rail{position:relative;width:100%;height:100%;border:none}
+  .console-rail nav a{min-height:44px}
+  .console-mode #rates th,.console-mode .catalog .selection{top:60px}
+  .console-mode .guide aside{top:78px}
+  .console-mode .guide section,.console-mode .guide .tool{scroll-margin-top:78px}
+}
+@media(prefers-reduced-motion:no-preference){
+  .console-shell dialog[open]{animation:console-drawer .22s cubic-bezier(.2,.75,.3,1)}
+  .console-rail details[open]>div{animation:console-pop .16s ease-out}
+  .console-rail nav a[aria-current] svg{animation:console-pop .2s ease-out}
+  @keyframes console-drawer{from{transform:translateX(-100%)}}
+  @keyframes console-pop{from{opacity:0;transform:translateY(4px)}}
+}
+@media(prefers-reduced-motion:reduce){.console-shell :is(button,a,summary){transition:none}}

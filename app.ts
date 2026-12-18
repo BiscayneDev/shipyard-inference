@@ -991,6 +991,8 @@ function dashboardHtml(): string {
 ${SITE_HEAD}
 <style>
 ${SELF_SERVE_CSS}
+body:has(.dash #loading:not([hidden])) .site{display:none}
+.dash #loading:not([hidden]){margin:38px 0}
 .dash{max-width:1040px}
 .dash .views{display:flex;gap:clamp(12px,4vw,42px);border-bottom:1px solid var(--line);margin:18px 0 26px}
 .views a{font-weight:500;color:var(--muted);padding:12px 0;font-size:clamp(13px,3vw,16px)}
@@ -1000,10 +1002,6 @@ ${SELF_SERVE_CSS}
 .dash .quiet{background:transparent;color:var(--fg);border:1px solid var(--line2);padding:8px 12px}
 .dash .quiet:hover{background:var(--panel2)}
 .dash .danger{color:#a32820}
-.dash .kpis{background:var(--fg);color:var(--bg);border-radius:16px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:12px;margin:18px 0}
-.kpis div{padding:18px}
-.kpis dt{font:12px var(--mono);color:#ccd6df}
-.kpis dd{margin:8px 0;font:clamp(26px,3vw,40px) var(--serif);letter-spacing:-.04em;font-variant-numeric:tabular-nums}
 .dash .surface,.keyrow{padding:14px 0;border-bottom:1px solid var(--line);font-size:14px}
 .dash .surface b{display:inline-block;min-width:30%;text-transform:capitalize}
 .dash .metric{font:36px var(--serif);margin:12px 0}
@@ -1049,11 +1047,98 @@ ${SELF_SERVE_CSS}
 .dash .loadrow button{margin-top:0}
 .dash .keytext{white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:650px){
- .dash .kpis{grid-template-columns:1fr}
- .kpis div{padding:12px;display:flex;justify-content:space-between;align-items:center}
- .kpis dd{margin:0}
  .dash .views{justify-content:space-between;gap:6px}
  .dash .surface b{display:block}
+}
+.dash:has(#member:not([hidden])){width:min(91%,1120px);max-width:none}
+.dash #member{font-size:14px;font-variant-numeric:tabular-nums}
+.context{border-bottom:1px solid var(--line);min-height:76px}
+#switcher{position:relative;max-width:70%;z-index:3}
+#switcher summary,#refresh,#actions{display:flex;align-items:center;gap:10px}
+#switcher summary{list-style:none;font-weight:600}
+#switcher summary::-webkit-details-marker{display:none}
+#projectName{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#switcher>div{position:absolute;top:calc(100% + 10px);width:215px;padding:6px;border-radius:12px;background:var(--panel);box-shadow:0 12px 30px #11284020;border:1px solid var(--line)}
+#switcher a,#switcher button,#refresh,#choices button,.endpoint button{color:var(--muted);background:none;text-decoration:none;padding:10px;font-size:13px;margin:0}
+#switcher a,#switcher button{display:block;text-align:left;width:100%;border-radius:6px}
+#switcher a:hover,#switcher button:hover,#refresh:hover,#choices button:hover,.endpoint button:hover{background:var(--panel2);color:var(--fg)}
+.titlebar{margin:30px 0 24px}
+#heading{font-size:clamp(36px,4vw,52px);margin:0}
+#period{order:-1}
+#actions .btn,#period{font-size:13px;padding:10px 14px;width:auto}
+#description:empty,#baseline:empty,#load-error:empty{display:none}
+.dash #member .card,#analytics{padding:24px;border-radius:15px;background:var(--panel);border:1px solid var(--line);margin:18px 0}
+.dash #member .card .bar{margin:0}
+#member h2:not(#first h2){font:600 18px/1.4 var(--sans);letter-spacing:-.035em;margin:0}
+#member .card a{font-size:13px;font-weight:500}
+#first{position:relative;isolation:isolate;background:#102942;color:white;overflow:hidden;border-radius:16px}
+#first svg{position:absolute;inset:0 0 0 auto;width:59%;height:100%;z-index:-1}
+#first>div{padding:clamp(24px,3vw,38px);width:60%;background:linear-gradient(90deg,#102942 65%,transparent)}
+#first span{font:11px/1.5 var(--mono);letter-spacing:.07em}
+#first span{color:#bed2df}
+#first h2{font-size:clamp(34px,3vw,46px);margin:14px 0 8px}
+#first p{color:#d2e1ed;max-width:355px;margin:0 0 23px;font-size:15px}
+#first code{color:white}
+#first a{color:white;font-size:13px}
+#first .btn{background:var(--bg);color:var(--fg);padding:10px 14px;margin-right:18px}
+#first .btn:hover{background:#ffdbc7}
+.split{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:18px;margin:18px 0}
+.dash #member .split .card{margin:0}
+#integration .note{margin:16px 0 6px}
+.endpoint{display:flex;align-items:center;justify-content:space-between;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:3px 5px 3px 12px;gap:6px}
+#example{margin-top:13px;font-size:13px}
+#choices button{display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;padding:14px 0;color:var(--fg);width:100%;font-family:var(--mono);border-top:1px solid var(--line);border-radius:0}
+#choices span{font-family:var(--sans);text-align:right;color:var(--muted);flex:none}
+#measure{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:20px 0}
+#measure>*{display:block;background:transparent;color:var(--muted);border-radius:0;text-align:left;margin:0;font:500 13px/1.5 var(--sans);padding:10px 0;border-bottom:2px solid var(--line)}
+#measure strong{display:block;color:var(--fg);font:500 clamp(21px,2.2vw,34px)/1.5 var(--sans);letter-spacing:-.045em;font-variant-numeric:tabular-nums}
+#measure button:hover,#measure [aria-pressed=true]{border-color:var(--orange);color:var(--term)}
+.chart[hidden]+.axis{display:none}
+#emptyPlot{padding:28px 10px;text-align:center;background:var(--bg);border-radius:8px;color:var(--muted)}
+.chart{display:grid;grid-template-columns:auto 1fr;gap:12px}
+#ticks{display:flex;flex-direction:column;justify-content:space-between;text-align:right;font:11px var(--mono);color:var(--muted);margin:-6px 0}
+#plot{display:flex;height:166px;gap:clamp(3px,.65vw,11px);background:repeating-linear-gradient(to top,var(--line) 0 1px,transparent 1px 25%)}
+#plot button{flex:1;max-width:14%;padding:0;margin:0;background:none;align-items:end}
+#plot button:after{content:"";width:100%;height:max(2px,var(--level));background:var(--fg);border-radius:4px 4px 0 0;transform-origin:bottom}
+#plot button:is(:hover,:focus):after{background:var(--orange)}
+.axis{margin-top:10px;font:11px var(--mono);color:var(--muted)}
+#reading{color:var(--term)}
+.dash .keyrow{padding:16px 0}
+.dash .keyrow .muted{font:12px var(--mono);margin-top:6px}
+#fresh pre{padding-top:56px}
+@media(max-width:1050px){
+ #measure strong{font-size:20px}
+ .dash #member .card,#analytics{padding:17px}
+}
+@media(max-width:730px){
+ .context{min-height:56px}
+ .split{grid-template-columns:minmax(0,1fr)}
+ .titlebar{margin:22px 0}
+ #first svg{top:auto;width:100%;height:130px}
+ #first>div{width:auto;padding:22px 20px 115px;background:linear-gradient(#102942 61%,transparent)}
+ #measure{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #choices button{align-items:start;flex-direction:column;gap:4px}
+ #reading{order:3;width:100%;min-height:14px;text-align:center}
+ #actions .btn{padding:9px 11px}
+ #period{order:0}
+ .titlebar>.bar{gap:8px}
+ .titlebar:has(#actions:not([hidden])) #period{position:absolute;top:0;right:0}
+ .titlebar{position:relative}
+ #actions{width:100%}
+ #actions[hidden]+#period{position:static}
+ .axis{gap:6px}
+}
+@media(prefers-reduced-motion:no-preference){
+ #trace{stroke-dasharray:88 720;animation:flow 4s ease-in-out 1 both}
+ #plot button:after{animation:grow .42s var(--lag) cubic-bezier(.22,1,.36,1) both}
+ [data-view]:not([hidden]),#first,#analytics,dialog[open]#edit,#switcher[open]>div{animation:arrive .26s ease-out both}
+ .dash .btn,.dash button{transition:background-color .16s,color .16s,transform .16s}
+ .dash .btn:active,.dash button:active{transform:translateY(1px)}
+ #refresh:disabled svg{animation:spin 1s linear infinite}
+ @keyframes spin{to{transform:rotate(360deg)}}
+ @keyframes flow{from{stroke-dashoffset:120}to{stroke-dashoffset:-700}}
+ @keyframes grow{from{transform:scaleY(0)}}
+ @keyframes arrive{from{opacity:0;transform:translateY(5px)}}
 }
 </style></head><body>
 ${navHtml('/dashboard/')}
@@ -1102,28 +1187,67 @@ ${navHtml('/dashboard/')}
   </form>
 </dialog>
 <div id="member" hidden>
-<div class="bar"><span class="pill">Dashboard</span><span><a id="clientsLink" href="/dashboard/clients" hidden>Clients ↗</a> <span id="acct" class="muted"></span></span></div>
-<h1 id="heading">Project <em>overview.</em></h1>
+<span id="acct" hidden></span><a id="clientsLink" href="/dashboard/clients" hidden>Clients</a>
+<div class="bar context">
+  <details id="switcher">
+    <summary><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10"/></svg><span id="projectName"></span> <span aria-hidden="true">⌄</span></summary>
+    <div><a href="/dashboard/clients" id="allProjects" hidden>All projects →</a><button data-previous>Open older project…</button><button id="closeProject" hidden>Close read-only project</button></div>
+  </details>
+  <button id="refresh" aria-label="Refresh project" title="Refresh project"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-.3 5M20 4v6h-6"/></svg> Refresh</button>
+</div>
 <nav class="views" aria-label="Dashboard">
   <a href="#overview">Overview</a><a href="#keys">API keys</a><a href="#usage">Usage</a><a href="#billing">Billing</a>
 </nav>
-<p class="sub" id="description"></p>
-<button id="closeProject" class="quiet" hidden>Close read-only project</button>
+<div class="bar titlebar">
+  <h1 id="heading">Overview</h1>
+  <div class="bar"><div id="actions"><a href="/playground" class="btn quiet">Playground ↗</a><a class="btn ss" id="makeKey" href="#keys">＋ Create API key</a></div>
+  <select aria-label="Usage period" id="period" hidden>
+    <option value="24h">Last 24 hours</option><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option>
+  </select></div>
+</div>
+<p class="note" id="description"></p>
 <div id="out">
-  <section data-view="overview" hidden>
-    <div class="bar"><strong>Last 24 hours</strong><button class="quiet" id="refresh">Refresh</button></div>
-    <dl class="kpis">
-      <div><dt>Requests</dt><dd id="reqs"></dd></div>
-      <div><dt>Spent</dt><dd id="spent"></dd></div>
-      <div><dt>Routing savings</dt><dd id="saved"></dd></div>
-    </dl>
-    <p class="note" id="baseline"></p>
-    <div class="grid">
-      <div class="card"><h2>Spend by task</h2><div id="activity"></div><a href="#usage">See all usage →</a></div>
-      <div class="card limit"><h2>Daily limit</h2><div id="funding" class="metric"></div><progress aria-label="Daily spend" hidden></progress><p class="note" id="funding-note"></p><a href="#billing">Review billing →</a></div>
+  <p class="note" id="chartLoading" role="status" hidden>Loading activity…</p>
+  <div id="analytics" hidden>
+    <div class="bar linehead"><h2>Activity</h2><a id="drill" href="#usage">View usage →</a></div>
+    <div id="measure" role="group" aria-label="Chart metric">
+      <button data-field="requests" aria-pressed="true">Requests<strong id="reqs">—</strong></button>
+      <button data-field="tokens" aria-pressed="false">Tokens<strong id="tokens">—</strong></button>
+      <button data-field="spentUsd" aria-pressed="false">Recorded cost<strong id="spent">—</strong></button>
+      <div>Routing savings<strong id="saved">—</strong></div>
     </div>
-    <p class="note"><a href="/docs">Connect an app</a> · <a href="/playground">Open Playground</a> · <a href="/models">Explore models</a></p>
-    <button class="previous" data-previous>Looking for an older project?</button>
+    <p id="emptyPlot" role="status" hidden></p><div class="chart"><div id="ticks" aria-hidden="true"></div><div id="plot" role="group" aria-label="Activity over time"></div></div>
+    <div class="bar axis"><span id="startTime"></span><output id="reading"></output><span id="endTime"></span></div>
+    <p class="note" id="baseline"></p>
+  </div>
+  <section data-view="overview" hidden>
+    <div id="first" hidden>
+      <svg viewBox="0 0 520 240" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <defs><linearGradient id="tide"><stop stop-color="#102942"/><stop offset=".46" stop-color="#80c1db"/><stop offset=".83" stop-color="#ffeecc"/><stop offset="1" stop-color="#ff804d"/></linearGradient></defs>
+        <g fill="none" stroke="url(#tide)" stroke-width=".85">${Array.from({length:38},(_,i)=>`<path d="M0 ${144+i*3} C150 ${5+i*6} 176 ${290-i*6} 313 ${110+i*2.9} S445 ${15+i*5} 550 ${95+i*4}"/>`).join('')}</g>
+        <path id="trace" d="M0 162 C150 41 176 254 313 127.4 S445 45 550 119" fill="none" stroke="#ff7034" stroke-width="3"/>
+        <circle cx="313" cy="127.4" r="11" fill="#ff7034" opacity=".25"/><circle cx="313" cy="127.4" r="5" fill="#ff7538" stroke="white"/>
+      </svg>
+      <div><span id="inactivity"></span><h2>Send a request</h2><p>Start with <code>auto</code> to let Shipyard choose a model for each request.</p>
+      <a class="btn" href="/connect">Connect an app →</a><a href="/docs">Read docs ↗</a></div>
+    </div>
+    <div class="split">
+      <div class="card" id="integration">
+        <div class="bar"><h2>API connection</h2><a href="/connect">Setup guide ↗</a></div>
+        <p class="note">OpenAI-compatible base URL</p>
+        <div class="endpoint"><code id="baseUrl"></code><button data-copy="baseUrl" aria-label="Copy base URL">Copy</button></div>
+        <details id="example"><summary>Try a request with cURL</summary>
+          <label for="route">Model</label><select id="route"><option value="auto">Auto · Shipyard router</option></select>
+          <pre><button class="copy" data-copy="snippet">Copy</button><code id="snippet"></code></pre>
+          <p class="note">Set SHIPYARD_API_KEY on your server. Running this command uses your budget.</p>
+        </details>
+      </div>
+      <div class="card limit"><div class="bar"><h2>Daily budget</h2><a href="#billing">Billing →</a></div><div id="funding" class="metric"></div><progress aria-label="Daily spend" hidden></progress><p class="note" id="funding-note"></p></div>
+    </div>
+    <div class="card" id="taskCard" hidden><div class="bar"><h2>Cost by task</h2><a href="#usage">Full usage →</a></div><div id="activity"></div></div>
+    <div id="catalog" class="card" hidden><div class="bar"><h2>Models</h2><a href="/models">All models →</a></div>
+      <p class="note">Select a model to build a request. Rates per million tokens.</p><div id="choices"></div>
+    </div>
   </section>
   <section data-view="keys" hidden>
     <div id="fresh" hidden class="card">
@@ -1142,10 +1266,9 @@ ${navHtml('/dashboard/')}
     <p class="note">Revoking a key stops apps that use it. Changes can take up to a minute to reach every server.</p>
   </section>
   <section data-view="usage" hidden>
+    <div class="card" id="byModel" hidden><h2>Usage by model</h2><div id="modelsUsed"></div></div>
     <div class="card">
-      <div class="bar"><strong>Usage by task</strong><select aria-label="Usage period" id="period" style="width:auto">
-        <option value="24h">Last 24 hours</option><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option>
-      </select></div>
+      <h2>Usage by task</h2>
       <div id="usage" role="status"></div>
       <p class="note">Arrows show changes in spending versus the previous <span id="usage-window">period</span>.</p>
     </div>
@@ -1158,8 +1281,8 @@ ${navHtml('/dashboard/')}
       <progress aria-label="Daily spend" hidden></progress>
       <p id="reset" class="note"></p>
     </div>
-    <div class="card"><strong>Last 24 hours</strong><div class="metric" id="recent"></div>
-    <p class="note">This rolling total includes all keys in the project. The daily spending limit follows the UTC calendar day.</p>
+    <div class="card"><strong>Recorded cost · Last 24 hours</strong><div class="metric" id="recent"></div>
+    <p class="note">Includes usage across all project keys and any provider keys you supply. Your budget resets at midnight UTC.</p>
     <a href="#usage">Review usage →</a></div>
     <a href="/models">View prices and payment options →</a>
   </section>
@@ -1179,10 +1302,10 @@ ${navHtml('/dashboard/')}
 const $=s=>document.querySelector(s);
 const money=n=>Number(n).toLocaleString('en-US',{style:'currency',currency:'USD',maximumFractionDigits:6});
 const views={
-  overview:['Project <em>overview.</em>','Check your request volume, costs and savings from automatic routing.'],
-  keys:['API <em>keys.</em>','Give each app or agent a separate key so you can revoke access independently.'],
-  usage:['Project <em>usage.</em>','See which tasks drive spending across all your project keys.'],
-  billing:['Project <em>billing.</em>','Track spending and limits across all your project keys.']
+  overview:['Overview',''],
+  keys:['API keys','Use a separate key for each app or environment.'],
+  usage:['Usage','Recorded costs include requests made with your own provider keys.'],
+  billing:['Billing','Your daily budget applies across all project keys.']
 };
 let view='',pendingEdit;
 const previous=location.pathname==='/dashboard/project';
@@ -1217,7 +1340,19 @@ function navigate(){
   const hash=location.hash.slice(1);
   view=Object.hasOwn(views,hash)?hash:location.pathname==='/keys'?'keys':location.pathname==='/me'?'usage':'overview';
   if(previous&&view==='keys')view='overview';
-  $('#heading').innerHTML=views[view][0];
+  $('#heading').textContent=views[view][0];
+  document.title=views[view][0]+' · Shipyard Inference';
+  $('#actions').hidden=view!=='overview'||previous;
+  $('#period').hidden=view!=='usage'&&view!=='overview';
+  $('#drill').hidden=view!=='overview';
+  $('#analytics').hidden=$('#chartLoading').hidden=true;
+  if(view!=='keys'&&!$('#fresh').hidden)dismiss();
+  if(view==='billing'&&!$('#member').hidden){
+    $('#recent').textContent='Loading…';
+    request('me/usage?window=24h').then(d=>$('#recent').textContent=money(d.totals.spentUsd))
+      .catch(()=>$('#recent').textContent='Unavailable');
+  }
+  $('#switcher').open=false;
   $('#description').textContent=views[view][1];
   document.querySelectorAll('.views a').forEach(a=>{
     if(a.hash==='#'+view)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
@@ -1225,7 +1360,8 @@ function navigate(){
   document.querySelectorAll('[data-view]').forEach(el=>el.hidden=el.dataset.view!==view);
   if($('#member').hidden)return;
   if(view==='keys')loadKeys();
-  if(view==='usage')loadUsage($('#period').value);
+  window.scrollTo(0,0);
+  if(view==='usage'||view==='overview')loadUsage($('#period').value);
 }
 async function request(path,method='GET',body){
   const headers={'content-type':'application/json','X-Shipyard-Site':'1'};
@@ -1234,6 +1370,7 @@ async function request(path,method='GET',body){
   if((response.status===401||response.status===403)&&data.code!=='self_serve_closed'){
     if(previous){location.replace('/dashboard/');throw Error('Project access expired.')}
     document.dispatchEvent(new CustomEvent('shipyard-session',{detail:''}));
+    $('#acct').textContent='';
     $('#member').hidden=true;
     $('#edit').close();
     dismiss();
@@ -1269,12 +1406,11 @@ async function load(){
     $('#closeProject').hidden=false;
     document.querySelectorAll('[data-previous]').forEach(el=>el.hidden=true);
   }else document.dispatchEvent(new CustomEvent('shipyard-session',{detail:data.account.email}));
-  $('#acct').textContent=[data.projectName,data.account.projectLabel||data.account.email||data.account.label||data.account.userId].filter(Boolean).join(' · ');
-  $('#reqs').textContent=data.requests.toLocaleString();
-  $('#spent').textContent=money(data.spentUsd);
-  $('#saved').textContent=money(data.savedUsd);
-  $('#baseline').textContent=data.baselineUsd?'Compared with '+money(data.baselineUsd)+' at baseline rates.':'No baseline comparison available yet.';
-  $('#recent').textContent=money(data.spentUsd);
+  $('#acct').textContent=data.account.email||'';
+  $('#projectName').textContent=previous?'Read-only · '+(data.projectName||data.account.projectLabel||'Older project'):data.projectName||'Personal project';
+  $('#integration').hidden=previous;
+  if(previous)$('#integration').parentElement.style.gridTemplateColumns='1fr';
+  $('#allProjects').hidden=true;
   const daily=data.daily;
   const capped=Number.isFinite(daily?.capUsd);
   const known=capped&&Number.isFinite(daily.spentUsd);
@@ -1287,20 +1423,25 @@ async function load(){
   $('#funding-note').textContent=$('#reset').textContent=!capped?'No limit information is available.':!known?'Daily spending is unavailable.':daily.capUsd===0?'Metered chat is paused. Ask the project owner to change the budget.':daily.spentUsd>=daily.capUsd?'Limit reached. Resets at 00:00 UTC.':'Shared across project keys. Resets at 00:00 UTC.';
   if(!previous){
     fetch('/api/account/admin/access',{headers:{'X-Shipyard-Site':'1'},cache:'no-store'})
-      .then(r=>r.ok?r.json():null).then(d=>$('#clientsLink').hidden=!d?.allowed)
+      .then(r=>r.ok?r.json():null).then(d=>$('#allProjects').hidden=$('#clientsLink').hidden=!d?.allowed)
       .catch(()=>$('#clientsLink').hidden=true);
   }
   $('#member').hidden=false;
   $('#gate').hidden=$('#retry').hidden=true;
   navigate();
-  if(view!=='usage'||$('#period').value!=='24h')loadUsage('24h');
+
 }
 $('#retry').onclick=$('#refresh').onclick=()=>perform(load);
+document.addEventListener('click',e=>{if(!$('#switcher').contains(e.target))$('#switcher').open=false});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#switcher').open=false});
+$('#makeKey').onclick=()=>window.addEventListener('hashchange',()=>$('#label1').focus(),{once:true});
 $('#another').onsubmit=e=>{
   e.preventDefault();
   perform(async()=>{
     const data=await request('keys','POST',{label:$('#label1').value.trim()});
     $('#label1').value='';
+    if($('#member').hidden)return;
+    if(view!=='keys')location.hash='keys';
     $('#freshkey').textContent=data.key;
     $('#another').hidden=true;
     $('#fresh').hidden=false;
@@ -1372,19 +1513,146 @@ function usageRows(surfaces,compact=false){
     return '<div class="surface"><b>'+escape(s.surface)+'</b><span>'+cost+'</span>'+bar+details+'</div>';
   }).join('');
 }
+const catalog=${JSON.stringify(playgroundModelOptions()).replace(/</g,'\\u003c')};
+const base=location.origin+'/v1';
+$('#baseUrl').textContent=base;
+function sample(){
+  const body=JSON.stringify({model:$('#route').value,messages:[{role:'user',content:'Hello'}]});
+  $('#snippet').textContent=[
+    'curl '+base+'/chat/completions',
+    '  -H "Authorization: Bearer $SHIPYARD_API_KEY"',
+    '  -H "Content-Type: application/json"',
+    "  -d '"+body.replaceAll("'",String.fromCharCode(39,92,39,39))+"'"
+  ].join(' '+String.fromCharCode(92,10));
+}
+$('#route').onchange=sample;
+sample();
+for(const btn of document.querySelectorAll('[data-copy]')){
+  btn.onclick=async()=>{
+    try{await navigator.clipboard.writeText($('#'+btn.dataset.copy).textContent);btn.textContent='Copied'}
+    catch{btn.textContent='Select manually'}
+    setTimeout(()=>btn.textContent='Copy',1600);
+  };
+}
+const seenModels=new Set();
+for(const {id,inp,out} of catalog){
+  if(seenModels.has(id))continue;
+  seenModels.add(id);
+  $('#route').add(new Option(id,id));
+  if(seenModels.size>4)continue;
+  const choose=document.createElement('button');
+  const rate=document.createElement('span');
+  rate.textContent=money(inp)+' in · '+money(out)+' out ↗';
+  choose.append(id,rate);
+  choose.onclick=()=>{
+    $('#route').value=id;
+    sample();
+    $('#example').open=true;
+    $('#route').focus();
+    $('#route').scrollIntoView({block:'center'});
+  };
+  $('#choices').append(choose);
+}
+let field='requests', usageData, sequence=0;
+const amount=(key,n)=>key==='spentUsd'?money(n):n.toLocaleString();
+function paintPlot(){
+  const buckets=usageData.buckets;
+  const peak=Math.max(...buckets.map(b=>b[field]));
+  const scale=field==='spentUsd'?peak:Math.ceil(peak/4)*4;
+  $('#ticks').replaceChildren();
+  for(let i=4;i>=0&&peak;i--){
+    const tick=document.createElement('span');
+    const n=scale*i/4;
+    tick.textContent=field==='spentUsd'?money(n):n.toLocaleString(undefined,{notation:'compact',maximumFractionDigits:1});
+    $('#ticks').append(tick);
+  }
+  const date=t=>new Date(t).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+  const plot=$('#plot');
+  plot.replaceChildren();
+  plot.parentElement.hidden=!peak;
+  $('#emptyPlot').hidden=!!peak;
+  if(!peak){
+    $('#emptyPlot').textContent=!usageData.totals.requests?'No requests in this period.':field==='spentUsd'?'No cost recorded in this period.':'No tokens recorded in this period.';
+    return;
+  }
+  const unit=field==='spentUsd'?' cost':' '+field;
+  $('#reading').textContent='';
+  $('#startTime').textContent=date(buckets[0].at);
+  $('#endTime').textContent=date(buckets.at(-1).at+usageData.windowMs/buckets.length);
+  for(const [i,b] of buckets.entries()){
+    const bar=document.createElement('button');
+    const label=date(b.at)+' · '+amount(field,b[field])+unit;
+    bar.setAttribute('aria-label',label);
+    bar.style.setProperty('--level',(100*b[field]/(scale||1))+'%');
+    bar.style.setProperty('--lag',i*9+'ms');
+    bar.onpointerenter=bar.onfocus=bar.onclick=()=>$('#reading').textContent=label;
+    bar.tabIndex=i===0?0:-1;
+    bar.onkeydown=e=>{
+      if(!['ArrowRight','ArrowLeft'].includes(e.key))return;
+      const next=e.key==='ArrowRight'?bar.nextElementSibling:bar.previousElementSibling;
+      if(next){bar.tabIndex=-1;next.tabIndex=0;next.focus()}
+    };
+    plot.append(bar);
+  }
+}
+for(const button of document.querySelectorAll('#measure button')){
+  button.onclick=()=>{
+    field=button.dataset.field;
+    for(const b of document.querySelectorAll('#measure button'))b.setAttribute('aria-pressed',String(b===button));
+    paintPlot();
+  };
+}
+function analytics(data){
+  const totals=data.totals;
+  $('#analytics').hidden=view==='overview'&&!totals.requests&&!previous;
+  $('#reqs').textContent=totals.requests.toLocaleString();
+  $('#tokens').textContent=totals.tokens.toLocaleString();
+  $('#spent').textContent=money(totals.spentUsd);
+  $('#saved').textContent=totals.baselineUsd?money(totals.savedUsd):'—';
+  $('#baseline').textContent=totals.baselineUsd?'Savings compared with '+money(totals.baselineUsd)+' at baseline rates.':'';
+  $('#inactivity').textContent='NO REQUESTS · '+$('#period').selectedOptions[0].textContent.toUpperCase();
+  paintPlot();
+  $('#byModel').hidden=!data.models.length;
+  $('#modelsUsed').replaceChildren();
+  for(const row of data.models){
+    const line=document.createElement('div');
+    line.className='surface';
+    const stats=document.createElement('span');
+    stats.className='muted';
+    stats.textContent=row.requests.toLocaleString()+' requests · '+row.tokens.toLocaleString()+' tokens';
+    const cost=document.createElement('span');
+    cost.textContent=money(row.spentUsd);
+    line.append(row.model,cost,stats);
+    $('#modelsUsed').append(line);
+  }
+}
 async function loadUsage(period){
-  const active=()=>period===$('#period').value;
-  if(active())$('#usage').textContent='Loading usage…';
+  const token=++sequence, target=view;
+  const active=()=>token===sequence&&target===view&&!$('#member').hidden;
+  $('#chartLoading').hidden=false;
+  $('#usage').parentElement.hidden=false;
+  $('#usage').textContent='Loading usage…';
+  $('#analytics').hidden=$('#byModel').hidden=$('#taskCard').hidden=$('#first').hidden=$('#catalog').hidden=true;
   try{
     const data=await request('me/usage?window='+period);
-    if(period==='24h')$('#activity').innerHTML=usageRows(data.surfaces,true)||'No requests in the last 24 hours.';
     if(!active())return;
+    usageData=data;
+    analytics(data);
+    if(view==='overview'){
+      const empty=!data.totals.requests&&!previous;
+      $('#first').hidden=!empty;
+      $('#catalog').hidden=!empty||!catalog.length;
+      $('#taskCard').hidden=!data.totals.requests;
+      $('#activity').innerHTML=usageRows(data.surfaces,true);
+    }
     $('#usage-window').textContent=data.window;
-    $('#usage').innerHTML=usageRows(data.surfaces)||'No requests in this period.';
+    $('#usage').innerHTML=usageRows(data.surfaces);
+    $('#usage').parentElement.hidden=!data.totals.requests;
   }catch{
-    if(period==='24h')$('#activity').textContent='Usage unavailable.';
-    if(active())$('#usage').textContent='Usage unavailable. Try again later.';
-  }
+    if(!active())return;
+    $('#taskCard').hidden=false;
+    $('#activity').textContent=$('#usage').textContent='Usage unavailable. Try refreshing.';
+  }finally{if(active())$('#chartLoading').hidden=true}
 }
 $('#period').onchange=()=>loadUsage($('#period').value);
 window.addEventListener('hashchange',navigate);
@@ -2681,6 +2949,7 @@ app.on('GET', ['/api/me/usage', '/api/account/me/usage','/api/project/me/usage']
     windowSeconds: Math.round(windowMs / 1000),
     windowMs,
     surfaces: rollup.surfaces,
+    ...(member ? { totals: rollup.totals, models: rollup.models, buckets: rollup.buckets } : {}),
   })
 })
 

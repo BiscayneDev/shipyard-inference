@@ -196,3 +196,33 @@ test(
     assert.equal(other.surfaces.length, 0)
   },
 )
+
+test('chart, model and cost totals cover the same project and rolling period as task rows', () => {
+  const at = NOW
+  const rollup = buildUsageRollup([
+    { userId: 'other', at, model: 'private', actualCostUsd: 90 },
+    { at, model: 'anonymous' },
+    { userId: 'a', at: at + 1, model: 'future' },
+    { userId: 'a', at: at - DAY, model: 'previous', actualCostUsd: 1 },
+    { userId: 'a', at: at - DAY + DAY / 24, model: 'x', inputTokens: 4, actualCostUsd: .1 },
+    { userId: 'a', at, model: 'x', usage: { inputTokens: 1, outputTokens: 2 }, actualCostUsd: .2, baselineCostUsd: .6, savedUsd: .4 },
+    { userId: 'a', at, outputTokens: 2 },
+  ], { userId: 'a', at, windowMs: DAY })
+  assert.deepEqual(rollup.totals, { requests: 3, tokens: 9, spentUsd: .3, baselineUsd: .6, savedUsd: .4 })
+  assert.deepEqual(rollup.models, [
+    { model: 'x', requests: 2, tokens: 7, spentUsd: .3 },
+    { model: 'unknown', requests: 1, tokens: 2, spentUsd: 0 },
+  ])
+  assert.equal(rollup.buckets.length, 24)
+  assert.deepEqual(rollup.buckets[0], { at: at - DAY, requests: 1, tokens: 4, spentUsd: .1 })
+  assert.deepEqual(rollup.buckets[23], { at: at - DAY / 24, requests: 2, tokens: 5, spentUsd: .2 })
+  assert.equal(rollup.surfaces[0].deltaPct, -70)
+})
+
+test('empty charts preserve zero days and bound long windows', () => {
+  for (const days of [7, 30, 366, 10_000]) {
+    const { buckets } = buildUsageRollup([], { windowMs: DAY * days })
+    assert.equal(buckets.length, Math.min(366, days))
+    assert.ok(buckets.every(b => !b.requests && !b.tokens && !b.spentUsd))
+  }
+})
