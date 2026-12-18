@@ -3,16 +3,177 @@
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap" rel="stylesheet"/>
 <link href="/inference.css" rel="stylesheet"/></head><body>
 <!--site-nav-->
-<main class="wrap">
-<span class="pill">Documentation</span>
-<h1>Make your <em>first request.</em></h1>
-<p class="sub">Use your existing SDK, connect an editor or give an agent the instructions to pay for its own requests.</p>
-<div class="library">
-<div class="card"><div class="row"><strong><a href="/docs/quickstart">Quickstart</a></strong><a href="/docs/quickstart.md">quickstart.md</a></div><p class="note">Send a request with the OpenAI SDK or curl. Set up Claude Code, Cursor or Continue.</p></div>
-<div class="card"><div class="row"><strong><a href="/agents.md">Agent procedure</a></strong><a href="/agents-snippet.md">paste-in snippet</a></div><p class="note">Handle a payment challenge, make a call and verify the receipt.</p></div>
-<div class="card"><div class="row"><strong><a href="/pricing">Pricing</a></strong><a href="/pricing.md">pricing.md</a></div><p class="note">Routed model rates, per-call USDC settlement, per-key ceilings, fee comparison.</p></div>
-<div class="card"><div class="row"><strong><a href="/compare">Compare</a></strong><a href="/compare.md">compare.md</a></div><p class="note">Identical token volumes, source URL and date per row, where competitors are better.</p></div>
-<div class="card"><div class="row"><strong><a href="/manifesto">Manifesto</a></strong><a href="/manifesto.md">manifesto.md</a></div><p class="note">Why we built a gateway that lets you switch providers and pay per request.</p></div>
-<div class="card"><div class="row"><strong><a href="/SKILL.md">SKILL.md</a></strong><a href="/llms-full.txt">llms-full.txt</a></div><p class="note">Agent Skills manifest and the full concatenated agent docs.</p></div>
-</div><footer> <a href="/llms.txt">llms.txt</a> · <a href="/openapi.json">openapi.json</a> · <a href="/robots.txt">robots.txt</a> · <a href="/sitemap.xml">sitemap.xml</a></footer>
-</main></body></html>
+<main class="wrap guide">
+  <aside>
+    <span class="pill">Documentation</span>
+    <nav aria-label="Documentation">
+      <a href="#quickstart">Quickstart</a>
+      <a href="#integrations">Integrations</a>
+      <a href="#agents">Agents and payments</a>
+      <a href="#reference">API reference</a>
+    </nav>
+  </aside>
+  <div class="chapters">
+    <section id="quickstart">
+      <h1>Make your <em>first request.</em></h1>
+      <p class="sub">Keep your existing SDK. Set the base URL and your Shipyard key, then use <code>auto</code> to route each request.</p>
+      <h3>1. Get a key</h3>
+      <p><a href="/connect#app">Set up an app →</a> or use an <a href="/dashboard/#keys">existing key</a>. Set <code>SHIPYARD_API_KEY</code> in your server environment. Keep it out of client code.</p>
+      <h3>2. Send a message</h3>
+      <p>Running this code makes a billed request. To see the model selection for free, <a href="/playground#route-preview">preview a route</a>.</p>
+      <div class="languages" role="group" aria-label="Example language">
+        <button aria-pressed="true">Python</button><button aria-pressed="false">TypeScript</button><button aria-pressed="false">curl</button>
+      </div>
+      <div class="examples"><!--sdk-examples--></div>
+      <h3>3. Check the result</h3>
+      <p>Look for the assistant’s reply in <code>choices[0].message.content</code>. Review cost under <a href="/dashboard/#usage">Usage</a>. To pin a model, replace <code>auto</code> with an ID from <a href="/models">Models</a>.</p>
+      <details><summary>Did the request fail?</summary><p>For 401, check the key in your environment. For 402, review <a href="/dashboard/#billing">billing</a> and your spending limits before retrying. For 429, wait before sending another request.</p></details>
+    </section>
+    <section id="integrations">
+      <h2>Connect <em>your tools.</em></h2>
+      <p>Choose a setup guide. Save your key in the tool’s secure settings or environment.</p>
+
+<h3>Editors and coding agents</h3><div class="grid">
+<div class="tool" id="cursor"><details><summary><span class="tn">Cursor</span><span class="th">Use the OpenAI-compatible provider under Settings → Models.</span></summary><pre>Base URL: https://shipyard-inference.vercel.app/v1
+API key: your Shipyard key
+Model: auto</pre></details></div>
+<div class="tool" id="hermes"><details><summary><span class="tn">Hermes Agent</span><span class="th">Set a custom endpoint in <code>~/.hermes/config.yaml</code>.</span></summary><pre>model:
+  default: auto
+  provider: custom
+  base_url: https://shipyard-inference.vercel.app/v1
+  key_env: SHIPYARD_API_KEY
+
+# then: export SHIPYARD_API_KEY=&lt;your Shipyard key&gt;
+# hermes chat</pre></details></div>
+<div class="tool" id="opencode"><details><summary><span class="tn">OpenCode</span><span class="th">Add a provider in <code>opencode.json</code> with the OpenAI-compatible package.</span></summary><pre>{
+  &quot;$schema&quot;: &quot;https://opencode.ai/config.json&quot;,
+  &quot;provider&quot;: {
+    &quot;shipyard&quot;: {
+      &quot;npm&quot;: &quot;@ai-sdk/openai-compatible&quot;,
+      &quot;name&quot;: &quot;Shipyard&quot;,
+      &quot;options&quot;: {
+        &quot;baseURL&quot;: &quot;https://shipyard-inference.vercel.app/v1&quot;,
+        &quot;apiKey&quot;: &quot;{env:SHIPYARD_API_KEY}&quot;
+      },
+      &quot;models&quot;: { &quot;auto&quot;: { &quot;name&quot;: &quot;Shipyard auto&quot; } }
+    }
+  }
+}
+// then: opencode run -m shipyard/auto &quot;hello&quot;</pre></details></div>
+<div class="tool" id="cline"><details><summary><span class="tn">Cline</span><span class="th">Provider: OpenAI Compatible. Set the base URL, key and model.</span></summary><pre># Settings panel
+API Provider: OpenAI Compatible
+Base URL: https://shipyard-inference.vercel.app/v1
+API Key: your Shipyard key
+Model ID: auto
+
+# Or from the CLI
+cline auth -p openai -b https://shipyard-inference.vercel.app/v1 -k $SHIPYARD_API_KEY -m auto</pre></details></div>
+<div class="tool" id="aider"><details><summary><span class="tn">Aider</span><span class="th">Two env vars, then prefix the model with <code>openai/</code>.</span></summary><pre>export OPENAI_API_BASE=https://shipyard-inference.vercel.app/v1
+export OPENAI_API_KEY=$SHIPYARD_API_KEY
+aider --model openai/auto</pre></details></div>
+<div class="tool" id="continue"><details><summary><span class="tn">Continue</span><span class="th">Add an openai provider with <code>apiBase</code> in your config.</span></summary><pre>models:
+  - name: Shipyard auto
+    provider: openai
+    model: auto
+    apiBase: https://shipyard-inference.vercel.app/v1
+    apiKey: &lt;your Shipyard key&gt;</pre></details></div>
+<div class="tool" id="claude-code"><details><summary><span class="tn">Claude Code</span><span class="th">The gateway serves <code>/v1/messages</code>, so two env vars do it. Claude Code may warn that it does not know the model <code>auto</code>. It still works.</span></summary><pre>export ANTHROPIC_BASE_URL=https://shipyard-inference.vercel.app
+export ANTHROPIC_API_KEY=$SHIPYARD_API_KEY</pre></details></div></div>
+<h3>SDKs</h3><div class="grid">
+<div class="tool" id="openai-python"><details><summary><span class="tn">OpenAI Python</span><span class="th">Pass <code>base_url</code> to the client.</span></summary><pre>from openai import OpenAI
+
+client = OpenAI(
+    base_url=&quot;https://shipyard-inference.vercel.app/v1&quot;,
+    api_key=os.environ[&quot;SHIPYARD_API_KEY&quot;],
+)
+res = client.chat.completions.create(
+    model=&quot;auto&quot;,
+    messages=[{&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: &quot;hello&quot;}],
+)</pre></details></div>
+<div class="tool" id="openai-node"><details><summary><span class="tn">OpenAI Node</span><span class="th">Pass <code>baseURL</code> to the client.</span></summary><pre>import OpenAI from &#x27;openai&#x27;
+
+const client = new OpenAI({
+  baseURL: &#x27;https://shipyard-inference.vercel.app/v1&#x27;,
+  apiKey: process.env.SHIPYARD_API_KEY,
+})
+const res = await client.chat.completions.create({
+  model: &#x27;auto&#x27;,
+  messages: [{ role: &#x27;user&#x27;, content: &#x27;hello&#x27; }],
+})</pre></details></div>
+<div class="tool" id="vercel-ai-sdk"><details><summary><span class="tn">Vercel AI SDK</span><span class="th">Use <code>createOpenAICompatible</code>.</span></summary><pre>import { createOpenAICompatible } from &#x27;@ai-sdk/openai-compatible&#x27;
+import { generateText } from &#x27;ai&#x27;
+
+const shipyard = createOpenAICompatible({
+  name: &#x27;shipyard&#x27;,
+  baseURL: &#x27;https://shipyard-inference.vercel.app/v1&#x27;,
+  apiKey: process.env.SHIPYARD_API_KEY,
+})
+const { text } = await generateText({
+  model: shipyard(&#x27;auto&#x27;),
+  prompt: &#x27;hello&#x27;,
+})</pre></details></div></div>
+<h3>Frameworks</h3><div class="grid">
+<div class="tool" id="langchain"><details><summary><span class="tn">LangChain</span><span class="th"><code>ChatOpenAI</code> takes a <code>base_url</code>.</span></summary><pre>from langchain_openai import ChatOpenAI
+
+llm = ChatOpenAI(
+    base_url=&quot;https://shipyard-inference.vercel.app/v1&quot;,
+    api_key=os.environ[&quot;SHIPYARD_API_KEY&quot;],
+    model=&quot;auto&quot;,
+)</pre></details></div></div>
+
+    </section>
+    <section id="agents">
+      <h2>Agents <em>and payments.</em></h2>
+      <p>Give your agent a dedicated key, or <a href="/connect#agent">connect a wallet</a> for USDC payments. Check the amount, network and recipient in the payment challenge before authorizing a retry.</p>
+      <details><summary>Pay for usage</summary><p>With metered x402, the quote sets the maximum charge. The final amount depends on usage. See <a href="/models">model rates</a>.</p></details>
+      <details><summary>Use a fixed price</summary><p>When MPP is offered, send <code>Accept-Payment: solana/charge</code> on the initial request and the retry. Verify the quoted amount first.</p></details>
+      <p><a href="/agents.md">Agent procedure ↗</a> · <a href="/SKILL.md">Skill ↗</a> · <a href="/agents-snippet.md">Setup snippet ↗</a></p>
+    </section>
+    <section id="reference">
+      <h2>API <em>reference.</em></h2>
+      <p>Use <code>https://shipyard-inference.vercel.app</code> with the paths below.</p>
+      <dl>
+        <dt>GET /v1/models</dt><dd>List available models and routes.</dd>
+        <dt>POST /v1/chat/completions</dt><dd>Send messages with an OpenAI-compatible client.</dd>
+        <dt>POST /v1/messages</dt><dd>Use the Anthropic Messages format.</dd>
+        <dt>POST /v1/responses</dt><dd>Send non-streaming text requests.</dd>
+      </dl>
+      <p><a href="/openapi.json">OpenAPI specification ↗</a> · <a href="/docs/quickstart.md">Quickstart in Markdown ↗</a> · <a href="/llms-full.txt">Full text ↗</a></p>
+    </section>
+  </div>
+</main>
+<script>
+const links=Array.from(document.querySelectorAll('.guide nav a'));
+function navigate(){
+  const id=location.hash.slice(1)||(location.pathname==='/integrations'?'integrations':'quickstart');
+  const target=document.getElementById(id);
+  const section=target?.closest('section');
+  for(const link of links){
+    if(link.hash==='#'+section?.id) link.setAttribute('aria-current','location');
+    else link.removeAttribute('aria-current');
+  }
+  if(target?.classList.contains('tool'))target.querySelector('details').open=true;
+  if(section&&id!=='quickstart')target.scrollIntoView();
+}
+window.addEventListener('hashchange',navigate);
+navigate();
+const samples=document.querySelectorAll('.examples pre');
+const buttons=document.querySelectorAll('.languages button');
+buttons.forEach((button,index)=>button.onclick=()=>{
+  samples.forEach((sample,i)=>sample.hidden=i!==index);
+  buttons.forEach((tab,i)=>tab.setAttribute('aria-pressed',String(index===i)));
+});
+for(const pre of document.querySelectorAll('pre')){
+  const button=document.createElement('button');
+  button.className='copy';
+  button.textContent='Copy';
+  const code=document.createElement('code');
+  code.textContent=pre.textContent;
+  pre.replaceChildren(code,button);
+  button.onclick=async()=>{
+    try{await navigator.clipboard.writeText(code.textContent);button.textContent='Copied'}
+    catch{const range=document.createRange();range.selectNodeContents(code);getSelection().removeAllRanges();getSelection().addRange(range);button.textContent='Selected'}
+    setTimeout(()=>button.textContent='Copy',1600);
+  };
+}
+</script></body></html>

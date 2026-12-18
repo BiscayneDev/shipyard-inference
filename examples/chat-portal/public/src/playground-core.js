@@ -59,8 +59,9 @@ export function applyFrame(state, frame) {
   if (typeof delta === 'string') out.text += delta
   const ship = frame.x_shipyard
   if (ship && typeof ship === 'object') {
-    if (ship.ttftMs !== undefined) out.ttftMs = ship.ttftMs
-    if (ship.costUsd !== undefined) out.costUsd = ship.costUsd
+    for (const key of ['ttftMs','durationMs','costUsd','billed','model','provider','failover']) {
+      if (ship[key] !== undefined) out[key] = ship[key]
+    }
   }
   return out
 }
@@ -117,7 +118,7 @@ export function applySseChunk(card, buf, text = '', flush = false) {
  * `status: 'error'` plus every field the card had already received, so the
  * page renders what arrived instead of crashing.
  */
-export async function runModelStream({ model, prompt, headers = {}, fetchFn = globalThis.fetch }) {
+export async function runModelStream({ model, prompt, history = [], onText, headers = {}, fetchFn = globalThis.fetch }) {
   let card = emptyPlaygroundCard()
   try {
     const res = await fetchFn('/v1/chat/completions', {
@@ -125,7 +126,7 @@ export async function runModelStream({ model, prompt, headers = {}, fetchFn = gl
       headers: { 'content-type': 'application/json', ...headers },
       body: JSON.stringify({
         model,
-        messages: [{ role: 'user', content: prompt }],
+        messages: [...history, { role: 'user', content: prompt }],
         stream: true,
         stream_options: { include_usage: true },
       }),
@@ -141,7 +142,9 @@ export async function runModelStream({ model, prompt, headers = {}, fetchFn = gl
     for (;;) {
       const step = await reader.read()
       if (step.done) break
+      const previous = card.text
       ;({ card, buf } = applySseChunk(card, buf, dec.decode(step.value, { stream: true })))
+      if (card.text !== previous) onText?.(card.text)
     }
     // Stream ended — flush any final frame the upstream never terminated with
     // a blank line (e.g. a truncating upstream), then render.

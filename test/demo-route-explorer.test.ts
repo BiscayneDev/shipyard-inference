@@ -60,7 +60,7 @@ test('POST /api/demo/route previews auto-tier routing at $0 completion spend and
   const playground = await (await app.request('/playground')).text()
   assert.ok(playground.includes('id="preview-form"'))
   assert.ok(playground.includes("fetch('/api/demo/route'"))
-  for (const link of ['/keys', '/integrations', '/docs', '/pricing', '/agents.md', '/openapi.json']) {
+  for (const link of ['/dashboard/#keys', '/docs#integrations', '/docs', '/models', '/connect', '/playground', '/agents.md', '/openapi.json']) {
     assert.ok(html.includes('href="' + link + '"'), link)
   }
   assert.doesNotMatch(html, /\bjev\b/i)

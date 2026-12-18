@@ -16,7 +16,7 @@
 <main class="wrap signin">
   <section class="card" aria-labelledby="signin-title">
     <h1 id="signin-title">Sign in to <em>Shipyard.</em></h1>
-    <p class="lede">Enter your email and we’ll send you a six-digit sign-in code.</p>
+    <p class="lede">Invited members can sign in by email. To manage API usage, <a href="/dashboard/" target="_top">open the dashboard with your key</a>.</p>
 
     <div id="notice" class="msg err" role="status" hidden>Sign-in is not set up on this deployment yet.</div>
 
@@ -44,6 +44,11 @@
 <script type="module">
   const $ = (id) => document.getElementById(id)
   const msg = (text, kind = "") => { $("msg").textContent = text; $("msg").className = "msg " + kind }
+  function signedIn(email) {
+    $("step-email").hidden = $("step-code").hidden = true
+    msg("Signed in as " + email, "ok")
+    if (window.parent !== window) window.parent.postMessage('shipyard:account', location.origin)
+  }
   const CODE_RE = /^\d{6}$/
   let email = ""
 
@@ -59,16 +64,23 @@
     $("send").disabled = true
   }
 
-  const sb = cfg.configured
-    ? (await import("https://esm.sh/@supabase/supabase-js@2")).createClient(cfg.url, cfg.anonKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } })
-    : null
+  let sb
+  if (cfg.configured) {
+    try {
+      const { createClient } = await import("https://esm.sh/@supabase/supabase-js@2")
+      sb = createClient(cfg.url, cfg.anonKey, { auth: { detectSessionInUrl: false } })
+    } catch {
+      $("send").disabled = true
+      msg("Could not load sign-in. Check your connection and try again.", "err")
+    }
+  }
 
   // Already signed in and on the list: go straight in.
   if (sb) {
     const { data } = await sb.auth.getSession()
     if (data.session) {
       const check = await fetch("/api/auth/allowed", { method: "POST", headers: { authorization: "Bearer " + data.session.access_token } })
-      if (check.ok) msg("Signed in as " + (await check.json()).email, "ok")
+      if (check.ok) signedIn((await check.json()).email)
       else await sb.auth.signOut()
     }
   }
@@ -109,7 +121,7 @@
       $("verify").disabled = false
       return msg("This account is not on the access list.", "err")
     }
-    msg("Signed in as " + (await check.json()).email, "ok")
+    signedIn((await check.json()).email)
   })
 
   $("back").addEventListener("click", () => {
