@@ -68,6 +68,15 @@ export class SupabaseTelemetryStore implements TelemetryStore {
   }
 
   async replay(since: number): Promise<StoredEvent[]> {
+    return this.read(since,'')
+  }
+
+  async requests(since:number,project?:string):Promise<StoredEvent[]> {
+    const filter=project===undefined?'':'&event->>userId=eq.'+encodeURIComponent(project)
+    return this.read(since,'&kind=eq.request'+filter)
+  }
+
+  private async read(since:number,filter:string):Promise<StoredEvent[]> {
     // PostgREST caps rows server-side; page through in `at` order so a busy
     // window never silently truncates the replay.
     const pageSize = 1000
@@ -76,7 +85,7 @@ export class SupabaseTelemetryStore implements TelemetryStore {
     for (;;) {
       const url =
         `${this.base}/${this.table}` +
-        `?select=event&at=gte.${since}&order=at.asc` +
+        `?select=event&at=gte.${since}${filter}&order=at.asc,id.asc` +
         `&offset=${offset}&limit=${pageSize}`
       const res = await this.fetchImpl(url, { headers: this.headers })
       if (!res.ok) {

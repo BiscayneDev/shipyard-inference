@@ -421,13 +421,17 @@ export class SupabaseApiKeyStore implements ApiKeyStore {
   }
 
   async listAccounts(): Promise<Account[]> {
-    const res = await this.fetchImpl(
-      `${this.base}/${this.table}?select=key_hash,user_id,tenant_id,project_id,wallet,label,scopes,allowed_providers,allowed_models,status,created_at,revoked_at&order=created_at.desc`,
-      { headers: this.headers },
-    )
-    if (!res.ok) throw new Error(`supabase key list failed: ${res.status}`)
-    const rows = (await res.json()) as KeyRow[]
-    return rows.map(rowToAccount)
+    const accounts:Account[]=[]
+    for(;;){
+      const res = await this.fetchImpl(
+        `${this.base}/${this.table}?select=key_hash,user_id,tenant_id,project_id,wallet,label,scopes,allowed_providers,allowed_models,status,created_at,revoked_at,last4&order=created_at.desc,key_hash.asc&limit=1000&offset=${accounts.length}`,
+        { headers: this.headers },
+      )
+      if (!res.ok) throw new Error(`supabase key list failed: ${res.status}`)
+      const rows = (await res.json()) as KeyRow[]
+      accounts.push(...rows.map(rowToAccount))
+      if(rows.length<1000)return accounts
+    }
   }
 }
 

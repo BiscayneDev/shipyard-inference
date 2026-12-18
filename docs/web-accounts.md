@@ -24,3 +24,11 @@ The browser sends same-origin HTTP-only secure cookies. Account requests require
 Existing customers can open a read-only view from the dashboard, including customers without an invited email. In a shell with SHIPYARD_API_KEY set, use the dashboard’s copyable command. It sends the credential directly to the Inference host. Only the resulting code goes into the browser. Treat the code as private. It expires after five minutes and works once.
 
 The server uses the existing OAuth code table with distinct record prefixes and atomic redemption. A separate HttpOnly session grants one hour of usage and billing access at /dashboard/project. Every read checks the original key against the project key list, including the historical user_id fallback. Revocation and closing the view end access. This view cannot list or manage keys, spend funds, link identities or change permissions. The original API management paths keep working. Verify both scoped and unscoped keys in staging.
+
+## Clients dashboard
+
+The read-only view at /dashboard/clients lists Auth signups separately from project activity. Each email account appears even before it has a key. Legacy projects are grouped by project ID or the original user ID. An unmatched request contributes to the unattributed group, never to an inferred owner. Provider cost is recorded usage cost, not invoice revenue. Date filters cover UTC calendar days including today.
+
+Apply scripts/inference-directory.sql to the site Auth database. Provision approved readers separately through a trusted database session using their immutable verified Auth UUID and matching email in inference_private.readers. Never grant this role based on a project label or an application key. Delete a reader row to revoke their dashboard access on the next request. The function requires an authenticated, verified, unbanned account with a matching UUID and email. The gateway also requires current site membership. Auth service secrets stay outside the Inference runtime.
+
+The web API returns signup and sign-in dates, project IDs, key labels and suffixes, and daily usage grouped by model and provider. It does not return key hashes, credentials, wallet addresses or prompts. No account reassignment or credential mutations are exposed.

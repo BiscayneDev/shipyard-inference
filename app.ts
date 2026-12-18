@@ -122,6 +122,9 @@ import {
 // scripts/build-web.mjs (same pattern as the landing/manifesto/login pages).
 import { AGENT_DOCS } from './agent-docs.generated.js'
 import { projectAccess } from './src/site-auth/project.js'
+import { clients, directory } from './src/site-auth/clients.js'
+import { clientPage } from './src/site-auth/client-page.js'
+import { buildUsageRollup } from './dist/router/usage-rollup.js'
 import { siteAuth } from './src/site-auth/routes.js'
 import { browserOnly, requireMember, siteManaged, type Member } from './src/site-auth/session.js'
 import type { Account } from './dist/gateway/index.js'
@@ -1094,7 +1097,7 @@ ${navHtml('/dashboard/')}
   </form>
 </dialog>
 <div id="member" hidden>
-<div class="bar"><span class="pill">Dashboard</span><span id="acct" class="muted"></span></div>
+<div class="bar"><span class="pill">Dashboard</span><span><a id="clientsLink" href="/dashboard/clients" hidden>Clients ↗</a> <span id="acct" class="muted"></span></span></div>
 <h1 id="heading">Project <em>overview.</em></h1>
 <nav class="views" aria-label="Dashboard">
   <a href="#overview">Overview</a><a href="#keys">API keys</a><a href="#usage">Usage</a><a href="#billing">Billing</a>
@@ -1277,6 +1280,11 @@ async function load(){
   $('#funding').textContent=known?money(Math.max(0,daily.capUsd-daily.spentUsd))+' left':capped?money(daily.capUsd):'Unavailable';
   $('#limit').textContent=known?money(daily.spentUsd)+' used of '+money(daily.capUsd):capped?money(daily.capUsd):'Unavailable';
   $('#funding-note').textContent=$('#reset').textContent=!capped?'No limit information is available.':!known?'Daily spending is unavailable.':daily.spentUsd>=daily.capUsd?'Limit reached. Resets at 00:00 UTC.':'Shared across project keys. Resets at 00:00 UTC.';
+  if(!previous){
+    fetch('/api/account/admin/access',{headers:{'X-Shipyard-Site':'1'},cache:'no-store'})
+      .then(r=>r.ok?r.json():null).then(d=>$('#clientsLink').hidden=!d?.allowed)
+      .catch(()=>$('#clientsLink').hidden=true);
+  }
   $('#member').hidden=false;
   $('#gate').hidden=$('#retry').hidden=true;
   navigate();
@@ -2503,9 +2511,27 @@ app.use('/v1/*', async (c, next) => {
 })
 app.route('/', gateway)
 
+app.get('/dashboard/clients',c=>c.html(clientPage(SITE_HEAD,navHtml('/dashboard/'))))
+app.get('/api/account/admin/access', async c=>{
+  try{return c.json({allowed:!!await directory(c,true)})}
+  catch{return c.json({error:'Directory unavailable.'},503)}
+})
+app.get('/api/account/admin/clients',async c=>{
+  try{
+    const people=await directory(c,false)
+    if(!people)return c.json({error:'Administrator access required.'},403)
+    const now=Date.now()
+    const start=Math.floor(now/86400000)*86400000-29*86400000
+    const [keys,requests]=await Promise.all([keyStore.listAccounts(),store?.requests(start)??[]])
+    return c.json(clients(people,keys,requests,now))
+  }catch{
+    return c.json({error:'Could not load client activity. Try again.'},503)
+  }
+})
+
 // Dashboard API — rebuild aggregates from Supabase for each read.
 app.use('/api/*', async (c, next) => {
-  if (store) await hub.boot()
+  if (store && !['/api/me/usage','/api/account/me/usage','/api/project/me/usage'].includes(c.req.path)) await hub.boot()
   await next()
 })
 
@@ -2607,7 +2633,10 @@ app.on('GET', ['/api/me/usage', '/api/account/me/usage','/api/project/me/usage']
   // Same attribution rule as /api/me: a key sees its project's shared usage,
   // so the rollup is scoped to projectId ?? userId.
   const usageKey = auth.account.projectId ?? auth.account.userId
-  const rollup = hub.usageRollup(windowMs, { userId: usageKey })
+  const at=Date.now()
+  const rollup=store
+    ? buildUsageRollup(await store.requests(at-2*windowMs,usageKey),{windowMs,at,userId:usageKey})
+    : hub.usageRollup(windowMs,{userId:usageKey})
   return c.json({
     account: member ? { ...member, label:member.email } : {
       userId: auth.account.userId,

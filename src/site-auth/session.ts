@@ -41,12 +41,18 @@ type AuthUser = { id?: string; email?: string; email_confirmed_at?: string; is_a
 function member(user: AuthUser): Member | null {
   if (!user.id || !user.email || !user.email_confirmed_at || user.is_anonymous ||
       !isAllowedEmail(user.email, process.env.SHIPYARD_SITE_ALLOWED_EMAILS)) return null
-  const digest = createHash('sha256').update(siteAuthConfig().url + '/' + user.id).digest('hex').slice(0,32)
-  const owners = legacyOwners()
-  const projectId = Object.hasOwn(owners, user.id) ? owners[user.id]! : sitePrefix + digest
-  return { userId: user.id, email: user.email, projectId }
+  return { userId: user.id, email: user.email, projectId: projectFor(user.id) }
 }
 
+export function projectFor(userId:string):string {
+  const digest = createHash('sha256').update(siteAuthConfig().url + '/' + userId).digest('hex').slice(0,32)
+  const owners = legacyOwners()
+  return Object.hasOwn(owners, userId) ? owners[userId]! : sitePrefix + digest
+}
+
+export function verifiedToken(c:Context):string | undefined {
+  return c.get('renewedAccess') ?? getCookie(c,access)
+}
 export const browserOnly: MiddlewareHandler = async (c,next) => {
   c.header('Cache-Control','private, no-store')
   const origin = c.req.header('Origin')
@@ -70,6 +76,7 @@ export function authRequest(path: string, body?: object, token?: string) {
 export function saveSession(c: Context, session: {access_token: string; refresh_token: string; expires_in: number; user: AuthUser}) {
   const identity = member(session.user)
   if (!identity || !session.access_token || !session.refresh_token || !(session.expires_in > 0)) return null
+  c.set('renewedAccess',session.access_token)
   setCookie(c,access,session.access_token,{...options,maxAge:Math.floor(session.expires_in)})
   setCookie(c,refresh,session.refresh_token,{...options,maxAge:30*86400})
   return identity
