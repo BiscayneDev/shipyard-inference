@@ -14,6 +14,8 @@ export type { HopscotchProviderOptions } from './providers/hopscotch.js'
 export type { NousProviderOptions } from './providers/nous.js'
 export { createOpenRouterProvider } from './providers/openrouter.js'
 export type { OpenRouterProviderOptions } from './providers/openrouter.js'
+export { createCheaperInferenceProvider } from './providers/cheaper-inference.js'
+export type { CheaperInferenceProviderOptions } from './providers/cheaper-inference.js'
 
 // Venice async video generation (MediaProvider)
 export {

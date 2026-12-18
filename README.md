@@ -42,6 +42,7 @@ compression, and OpenRouter are all ready.
 | `AnthropicProvider` / `OpenAIProvider` | ✅ Ready       |
 | `createNousProvider()` (Hermes)        | ✅ Ready       |
 | `createOpenRouterProvider()`           | ✅ Ready       |
+| `createCheaperInferenceProvider()`     | ✅ Ready       |
 | `VeniceVideoProvider` (video)          | ✅ Ready       |
 | `createVeniceVideoCandidate()`         | ✅ Ready       |
 | `VideoRouter` (video generate/queue)   | ✅ Ready       |
@@ -326,6 +327,22 @@ Add hundreds more models via OpenRouter:
 import { createOpenRouterProvider } from 'shipyard-inference'
 const openrouter = createOpenRouterProvider({ apiKey: proces..._KEY })
 // add as a candidate; use OpenRouter model ids like 'google/gemini-2.5-pro'
+```
+
+For Cheaper Inference, set `CHEAPER_INFERENCE_API_KEY` on the server or pass
+`apiKey` directly. Use a model ID from the [provider catalog](https://api.cheaperinference.com/public/models)
+without adding a provider prefix. The SDK defaults to `gpt-5.4-mini`.
+
+```ts
+import { createCheaperInferenceProvider } from 'shipyard-inference'
+
+const provider = createCheaperInferenceProvider()
+const reply = await provider.chat({
+  system: 'Answer briefly.',
+  messages: [{ role: 'user', content: 'What is streaming inference?' }],
+  tools: [],
+})
+console.log(reply.content)
 ```
 
 ### Video generation (Venice)
