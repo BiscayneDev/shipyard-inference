@@ -12,6 +12,12 @@ a{color:var(--term);text-decoration:none}
 a:hover{text-decoration:underline;text-underline-offset:4px}
 :focus-visible{outline:3px solid var(--orange);outline-offset:4px}
 .site{display:flex;align-items:center;justify-content:space-between;gap:20px;border-bottom:1px solid var(--line);padding:20px 0;margin-bottom:clamp(34px,5vw,78px)}
+/* Reserve the header until the browser knows which navigation to show.
+   Restore the public links even if session lookup or JS fails. */
+@media (scripting:enabled){
+  body:not([data-nav-ready])>.site{animation:nav-wait 2s step-end}
+  @keyframes nav-wait{from{visibility:hidden}to{visibility:visible}}
+}
 .site a,.site summary{color:var(--fg);display:inline-flex;align-items:center;min-height:42px;font-size:14px;font-weight:500}
 .site .brand{font:bold 25px var(--serif);letter-spacing:-.05em;gap:9px}
 .site nav{display:flex;align-items:center;gap:clamp(16px,2vw,32px)}

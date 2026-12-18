@@ -20,6 +20,7 @@
   let email = ''
   let removeShell
   function account(value) {
+    document.body.dataset.navReady=''
     if ((value || '') === email) return
     email = value || ''
     removeShell?.()
@@ -147,10 +148,10 @@
   document.addEventListener('shipyard-session',e => account(e.detail))
   // Setup and Dashboard already verify the session when loading their data.
   const known = !project && (document.body.dataset.account || document.querySelector('#acct')?.textContent)
-  if (known) account(known)
+  if (known || !project && (document.body.dataset.account!==undefined || document.querySelector('#gate:not([hidden])'))) account(known)
   if (project || !document.querySelector('.dash, .setup')) fetch('/api/auth/session',{headers,cache:'no-store'}).then(async r=>{
-    if (r.ok) account((await r.json()).email)
-  }).catch(()=>{})
+    account(r.ok ? (await r.json()).email : '')
+  }).catch(()=>account(''))
   document.addEventListener('click', event => {
     const action=event.target.closest('#signin-link,[data-signin]')
     if (!action || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return

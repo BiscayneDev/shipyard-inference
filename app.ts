@@ -1534,12 +1534,23 @@ for(const btn of document.querySelectorAll('[data-copy]')){
     setTimeout(()=>btn.textContent='Copy',1600);
   };
 }
-const seenModels=new Set();
-for(const {id,inp,out} of catalog){
-  if(seenModels.has(id))continue;
-  seenModels.add(id);
-  $('#route').add(new Option(id,id));
-  if(seenModels.size>4)continue;
+// Preserve every routable ID in the selector. Show different model families
+// before additional versions and avoid suggesting the same model twice.
+function suggestions(rows){
+  const families=new Set(),names=new Set(),first=[],more=[];
+  for(const row of rows){
+    const name=row.id.split('/').pop().toLowerCase().replace(/-[0-9]{8}$/,'');
+    if(names.has(name))continue;
+    names.add(name);
+    const family=name.split('-')[0];
+    (families.has(family)?more:first).push(row);
+    families.add(family);
+  }
+  return first.concat(more).slice(0,4);
+}
+const routes=[...new Set(catalog.map(row=>row.id))];
+for(const id of routes)$('#route').add(new Option(id,id));
+for(const {id,inp,out} of suggestions(catalog)){
   const choose=document.createElement('button');
   const rate=document.createElement('span');
   rate.textContent=money(inp)+' in · '+money(out)+' out ↗';
