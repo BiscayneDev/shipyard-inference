@@ -1,6 +1,7 @@
 node_modules/
 dist/
 public/dashboard/
+public/operator/
 .vercel/
 *.log
 .env

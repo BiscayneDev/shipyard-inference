@@ -87,7 +87,7 @@ footer .links{font-size:14px;gap:18px}
 .hero img{width:103%}.hero .links{gap:16px}
 }
 @media(max-width:920px){
-header nav{order:3;width:100%;justify-content:space-between;gap:10px}
+header nav{order:3;width:100%;justify-content:space-between;gap:6px}
 header.bar{padding:17px 0 5px}nav a{display:grid;align-items:center;min-height:42px}
 }
 @media(max-width:800px){
@@ -99,10 +99,10 @@ pre{font-size:13px}.sheet{padding:18px}.hero .btn{padding:0 16px}
 }
 @media(max-width:480px){
 .brand{font-size:20px;gap:6px}.brand svg{width:27px}.bar .btn{min-height:38px;padding:0 12px}
-nav{font-size:13px}.row{gap:12px}.hero .links{font-size:14px;gap:12px}.hero .btn{font-size:14px}
+nav{font-size:clamp(11px,3.1vw,13px)}.row{gap:12px}.hero .links{font-size:14px;gap:12px}.hero .btn{font-size:14px}
 
 }
-@media(max-width:375px){.brand{font-size:18px}nav a:first-child{display:none}header.bar{width:94%;gap:4px}header .brand{font-size:17px}header .btn{font-size:13px;padding:0 7px}.hero .btn{padding:0 12px}.bar .btn{padding:0 9px}}
+@media(max-width:375px){.brand{font-size:18px}header.bar{width:94%;gap:4px}header .brand{font-size:17px}header .btn{font-size:13px;padding:0 7px}.hero .btn{padding:0 12px}.bar .btn{padding:0 9px}}
 @media(prefers-reduced-motion:reduce){*{transition:none}}
 </style>
 </head>
@@ -113,23 +113,26 @@ nav{font-size:13px}.row{gap:12px}.hero .links{font-size:14px;gap:12px}.hero .btn
       <path d="M2 34 34 2v32zm11-5h16V13z" fill-rule="evenodd"/><circle cx="11" cy="11" r="5" fill="#ed510f"/>
     </svg>Shipyard Inference
   </a>
-  <nav aria-label="Main"><a href="#models">Models</a><a href="/pricing">Pricing</a><a href="/integrations">Integrations</a><a href="/docs">Docs</a><a href="/login">Sign in</a></nav>
-  <a class="btn" href="#start">Quickstart ↓</a>
+  <nav aria-label="Main">
+    <a href="/models">Models</a><a href="/playground">Playground</a><a href="/docs">Docs</a><a href="/dashboard/">Dashboard</a><a href="/login" id="signin-link">Sign in</a>
+  </nav>
+  <a class="btn" href="/connect">Get started ↗</a>
 </header>
+<script defer src="/navigation.js"></script>
 <main id="top">
   <section class="wrap hero">
     <div>
       <a class="label" href="https://openshipyard.xyz/">By Open Shipyard</a>
       <h1>Keep your<br>agents<br><em>running.</em></h1>
-      <p>Claude, GPT and Gemini through one API. Shipyard finds the lowest-cost model that fits the task and can switch providers when one goes down. Pay as you go in USDC.</p>
-      <div class="links"><a class="btn" href="/keys">Get an API key ↗</a><a href="#models">Explore models ↓</a></div>
+      <p>Shipyard connects your apps to models across providers through one API. It finds the lowest-cost model that fits the task and can switch providers when one goes down. Pay as you go in USDC.</p>
+      <div class="links"><a class="btn" href="/connect">Get started ↗</a><a href="/playground">Try Playground ↗</a></div>
     </div>
     <img src="/sextant.webp" width="1536" height="1024" alt="A sextant resting on a nautical chart with a ship on the horizon">
   </section>
   <section class="promise" aria-label="Gateway features">
     <div class="wrap">
       <div><h3>Automatic failover</h3><p>If a provider times out or hits a rate limit, Shipyard can retry on another eligible route.</p></div>
-      <div><h3>Zero prompt retention in logs</h3><p>Shipyard logs usage and cost without storing prompts or answers. <a href="/pricing">Provider policies vary ↗</a></p></div>
+      <div><h3>Zero prompt retention in logs</h3><p>Shipyard logs usage and cost without storing prompts or answers. <a href="/models">Provider policies vary ↗</a></p></div>
       <div><h3>Pay per call</h3><p>Use a capped API key or pay directly from a Solana wallet. <a href="#payments">See payment options ↓</a></p></div>
     </div>
   </section>
@@ -138,7 +141,7 @@ nav{font-size:13px}.row{gap:12px}.hero .links{font-size:14px;gap:12px}.hero .btn
       <div class="label">Model choice</div>
       <h2>One API.<br><em>Change models<br>as you go.</em></h2>
       <p>Your agents can read a long document with Gemini, draft a proposal with Claude and ask GPT to challenge the assumptions. Same client. Same key.</p>
-      <div class="links"><a href="#start">Choose a model ↓</a><a href="/pricing">See all rates ↗</a></div>
+      <div class="links"><a href="#start">Choose a model ↓</a><a href="/models">See all rates ↗</a></div>
     </div>
     <div id="reliability">
       <article><h3>Let Shipyard find the lowest-cost fit</h3><p>Set the model to <code>auto</code>. Shipyard checks what the task needs, including tool support, then compares eligible routes. You can restrict providers or set a minimum capability tier.</p></article>
@@ -152,7 +155,7 @@ nav{font-size:13px}.row{gap:12px}.hero .links{font-size:14px;gap:12px}.hero .btn
         <div class="label">Quickstart</div>
         <h2>Pick a model.<br><em>Keep your code.</em></h2>
         <p>Choose a model to update the example. Use your existing OpenAI client or connect tools like Claude Code through the Anthropic Messages API.</p>
-        <div class="links"><a href="/playground#route-preview">Preview a route ↗</a><a href="/integrations">Setup guides ↗</a></div>
+        <div class="links"><a href="/playground#route-preview">Preview a route ↗</a><a href="/docs#integrations">Setup guides ↗</a></div>
       </div>
       <div class="sheet">
         <div id="model-settings">
@@ -206,10 +209,10 @@ console.log(response.choices[0].message.content)</code></pre>
       <div class="label">Access and payments</div>
       <h2>Pay as<br><em>you go.</em></h2>
       <p>A small task can run thousands of times. Set a daily project limit or let an agent pay in USDC on Solana as it works. No subscription required.</p>
-      <div class="links"><a href="/connect">Connect a wallet ↗</a><a href="/agents.md">Agent guide ↗</a></div>
+      <div class="links"><a href="/connect#agent">Connect a wallet ↗</a><a href="/agents.md">Agent guide ↗</a></div>
     </div>
     <div>
-      <details open><summary>API keys for your team</summary><p>Self-serve keys start with a $5 daily project limit. <a href="/keys">Create a key</a> or <a href="/me">review usage</a> before adding another workload.</p></details>
+      <details open><summary>API keys for your team</summary><p>Self-serve keys start with a $5 daily project limit. <a href="/dashboard/#keys">Create a key</a> or <a href="/dashboard/#usage">review usage</a> before adding another workload.</p></details>
       <details><summary>Metered usage with x402</summary><p>Pay for the tokens your agent uses. Fund a channel once, draw down the balance across requests and settle when the channel closes.</p></details>
       <details><summary>Fixed-price calls with MPP</summary><p>The current MPP offer is 0.001 USDC per chat completion. Send <code>Accept-Payment: solana/charge</code> on both requests and verify the quoted price before authorizing payment. See the <a href="/openapi.json">OpenAPI specification</a> for the payment headers.</p></details>
     </div>

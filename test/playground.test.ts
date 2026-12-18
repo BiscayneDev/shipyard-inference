@@ -166,3 +166,24 @@ test('runModelStream: a mid-stream abort keeps what arrived, reports the error, 
   assert.equal(res.card.text, 'partial', 'the page renders what arrived before the abort')
   assert.equal(res.card.tokens, null, 'un-received usage/tokens stay null, not NaN')
 })
+
+test('auto chat streams text, includes prior turns and uses receipt metadata for the routed model', async () => {
+  const history = [{ role: 'user', content: 'hello' }, { role: 'assistant', content: 'hi' }]
+  const updates: string[] = []
+  const receipt = { model: 'actual', provider: 'backup', failover: { reason: 'rate_limited' }, durationMs: 381, billed: false }
+  const res = await runModelStream({
+    model: 'auto', prompt: 'next', history, onText: (text: string) => updates.push(text),
+    fetchFn: async (_: string, init: RequestInit) => {
+      const req = JSON.parse(String(init.body))
+      assert.equal(req.model, 'auto')
+      assert.deepEqual(req.messages, [...history, { role: 'user', content: 'next' }])
+      return stubStream([
+        'data: {"choices":[{"delta":{"content":"response"}}]}\n\n',
+        'data: ' + JSON.stringify({ choices: [], x_shipyard: receipt }) + '\n\n',
+      ], 'done')
+    },
+  })
+  assert.equal(res.status, 'ok')
+  assert.deepEqual(updates, ['response'])
+  assert.deepEqual(res.card, { ...emptyPlaygroundCard(), ...receipt, text: 'response' })
+})
