@@ -122,6 +122,9 @@ import {
 // scripts/build-web.mjs (same pattern as the landing/manifesto/login pages).
 import { AGENT_DOCS } from './agent-docs.generated.js'
 import { projectAccess } from './src/site-auth/project.js'
+import { ownerProjects } from './src/site-auth/projects.js'
+import { canManage, manage, canIssue } from './src/site-auth/owner.js'
+import { finance, loadRevenue } from './src/site-auth/finance.js'
 import { clients, directory } from './src/site-auth/clients.js'
 import { clientPage } from './src/site-auth/client-page.js'
 import { buildUsageRollup } from './dist/router/usage-rollup.js'
@@ -290,7 +293,9 @@ const projectSpendStore: ProjectSpendStore =
     ? new SupabaseProjectSpendStore({ url: process.env.SUPABASE_URL, key: process.env.SUPABASE_SERVICE_KEY })
     : new MemoryProjectSpendStore()
 
+const projects = ownerProjects()
 const projectLimits = {
+  lookup: projects?.lookup,
   caps: PROJECT_CAPS,
   store: projectSpendStore,
   defaultCap: { prefix: SELF_SERVE_PROJECT_PREFIX, capUsd: selfServeDailyCapUsd(process.env) },
@@ -1264,7 +1269,7 @@ async function load(){
     $('#closeProject').hidden=false;
     document.querySelectorAll('[data-previous]').forEach(el=>el.hidden=true);
   }else document.dispatchEvent(new CustomEvent('shipyard-session',{detail:data.account.email}));
-  $('#acct').textContent=data.account.projectLabel||data.account.email||data.account.label||data.account.userId;
+  $('#acct').textContent=[data.projectName,data.account.projectLabel||data.account.email||data.account.label||data.account.userId].filter(Boolean).join(' · ');
   $('#reqs').textContent=data.requests.toLocaleString();
   $('#spent').textContent=money(data.spentUsd);
   $('#saved').textContent=money(data.savedUsd);
@@ -1279,7 +1284,7 @@ async function load(){
   });
   $('#funding').textContent=known?money(Math.max(0,daily.capUsd-daily.spentUsd))+' left':capped?money(daily.capUsd):'Unavailable';
   $('#limit').textContent=known?money(daily.spentUsd)+' used of '+money(daily.capUsd):capped?money(daily.capUsd):'Unavailable';
-  $('#funding-note').textContent=$('#reset').textContent=!capped?'No limit information is available.':!known?'Daily spending is unavailable.':daily.spentUsd>=daily.capUsd?'Limit reached. Resets at 00:00 UTC.':'Shared across project keys. Resets at 00:00 UTC.';
+  $('#funding-note').textContent=$('#reset').textContent=!capped?'No limit information is available.':!known?'Daily spending is unavailable.':daily.capUsd===0?'Metered chat is paused. Ask the project owner to change the budget.':daily.spentUsd>=daily.capUsd?'Limit reached. Resets at 00:00 UTC.':'Shared across project keys. Resets at 00:00 UTC.';
   if(!previous){
     fetch('/api/account/admin/access',{headers:{'X-Shipyard-Site':'1'},cache:'no-store'})
       .then(r=>r.ok?r.json():null).then(d=>$('#clientsLink').hidden=!d?.allowed)
@@ -2516,14 +2521,37 @@ app.get('/api/account/admin/access', async c=>{
   try{return c.json({allowed:!!await directory(c,true)})}
   catch{return c.json({error:'Directory unavailable.'},503)}
 })
+app.post('/api/account/admin/manage',async c=>{
+  try{return await manage(c,keyStore,projects,SELF_SERVE_KEYS)}
+  catch{return c.json({error:'Could not confirm this change. Refresh the project before retrying.'},503)}
+})
 app.get('/api/account/admin/clients',async c=>{
   try{
     const people=await directory(c,false)
     if(!people)return c.json({error:'Administrator access required.'},403)
     const now=Date.now()
-    const start=Math.floor(now/86400000)*86400000-29*86400000
-    const [keys,requests]=await Promise.all([keyStore.listAccounts(),store?.requests(start)??[]])
-    return c.json(clients(people,keys,requests,now))
+    const today=Math.floor(now/86400000)*86400000
+    const start=today-29*86400000
+    const [keys,events,receipts,settings,owner]=await Promise.all([
+      keyStore.listAccounts(),store?.financialEvents(today-59*86400000)??[],
+      loadRevenue(start,now),projects?.list(),canManage(c).catch(()=>false),
+    ])
+    const report=clients(people,keys,events.filter(e=>e.at>=start),now,owner)
+    const financials=new Map(finance(keys,events,now,receipts,report.projects.map(p=>p.project)).map(p=>[p.project,p.windows]))
+    const grouped=new Map<string,Account[]>()
+    for(const key of keys){
+      const id=key.projectId??key.userId
+      if(!grouped.has(id))grouped.set(id,[])
+      grouped.get(id)!.push(key)
+    }
+    const rows=report.projects.map(row=>{
+      const setting=settings?.get(row.project)
+      return {...row,name:setting?.name??null,dailyCapUsd:setting?.dailyCapUsd??null,
+        defaultCapUsd:capFor(projectLimits,row.project)??null,spentTodayUsd:settings?setting?.spentUsd??0:null,
+        canIssue:owner&&SELF_SERVE_KEYS&&canIssue(row.project,grouped.get(row.project)??[]),
+        windows:financials.get(row.project)}
+    })
+    return c.json({...report,owner,projects:rows})
   }catch{
     return c.json({error:'Could not load client activity. Try again.'},503)
   }
@@ -2555,12 +2583,15 @@ app.on('GET', ['/api/me', '/api/account/me','/api/project/me'], async (c) => {
   const baseline = row?.baselineCostUsd ?? 0
   const saved = row?.savedUsd ?? 0
   // A UTC billing day differs from the dashboard's rolling usage window.
-  const project = auth.account.projectId
-  const cap = capFor(projectLimits, project)
+  const project = usageKey
+  const day=utcDay(Date.now())
+  const setting=c.req.query('limits')==='1'?await projects?.lookup(project,day):undefined
+  const cap = setting?.dailyCapUsd??capFor(projectLimits, project)
   const daily = project && cap !== undefined && c.req.query('limits') === '1'
-    ? { capUsd: cap, spentUsd: await projectSpendStore.spent(project, utcDay(Date.now())).catch(() => null) }
+    ? { capUsd: cap, spentUsd: setting?.spentUsd??await projectSpendStore.spent(project,day).catch(() => null) }
     : undefined
   const summary = {
+    projectName:setting?.name??null,
     daily,
     account: member ? { ...member, label:member.email } : {
       userId: auth.account.userId,

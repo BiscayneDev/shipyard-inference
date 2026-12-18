@@ -10,8 +10,8 @@
  * When a project is over its daily cap, keyed requests get a recoverable 402
  * that points the developer at topping up USDC in their PayBox wallet.
  *
- * Meter failures fail OPEN (logged): a broken store never takes a project's
- * traffic down. The cap is a budget guard, not an auth check.
+ * Static caps retain their legacy fail-open behavior. When owner-managed limits
+ * are enabled, the combined lookup must succeed before routing billed traffic.
  */
 
 /** Default place to add USDC when a project hits its daily cap. */
@@ -28,6 +28,8 @@ export interface ProjectSpendStore {
 export interface ProjectCapsConfig {
   /** Daily USD cap per project id, e.g. `{ 'dinghy-sandbox-prod': 10 }`. */
   caps: Record<string, number>
+  /** Optional runtime override and ledger snapshot, read together before each request. */
+  lookup?: (projectId: string, day: string) => Promise<{ dailyCapUsd: number | null; spentUsd: number }>
   /** Where spend is recorded. */
   store: ProjectSpendStore
   /**
@@ -76,18 +78,20 @@ export function capFor(cfg: ProjectCapsConfig | undefined, projectId: string | u
 
 /**
  * Check a project's cap. Returns the status when the project is at or over its
- * cap (the caller blocks), otherwise `undefined`. Store errors fail open.
+ * cap (the caller blocks), otherwise `undefined`. Dynamic lookup errors propagate.
  */
 export async function overProjectCap(
   cfg: ProjectCapsConfig | undefined,
   projectId: string | undefined,
 ): Promise<ProjectCapStatus | undefined> {
-  const capUsd = capFor(cfg, projectId)
-  if (capUsd === undefined || !cfg || !projectId) return undefined
+  if (!cfg || !projectId) return undefined
   const at = (cfg.now ?? Date.now)()
+  const state = await cfg.lookup?.(projectId, utcDay(at))
+  const capUsd = state?.dailyCapUsd ?? capFor(cfg, projectId)
+  if (capUsd === undefined) return undefined
   let spentUsd: number
   try {
-    spentUsd = await cfg.store.spent(projectId, utcDay(at))
+    spentUsd = state?.spentUsd ?? await cfg.store.spent(projectId, utcDay(at))
   } catch (err) {
     console.warn(`[shipyard-gateway] project cap check failed for ${projectId}; allowing: ${errText(err)}`)
     return undefined
@@ -103,7 +107,9 @@ export function recordProjectSpend(
   costUsd: number | undefined,
 ): Promise<void> | undefined {
   if (!cfg || !projectId || !costUsd || costUsd <= 0) return undefined
-  if (capFor(cfg, projectId) === undefined) return undefined
+  // Keep daily history for currently uncapped projects too, so setting or
+  // resetting a budget mid-day cannot discard already recorded usage.
+  if (!cfg.lookup && capFor(cfg, projectId) === undefined) return undefined
   const day = utcDay((cfg.now ?? Date.now)())
   const p = cfg.store.add(projectId, day, costUsd).then(
     () => undefined,
@@ -118,10 +124,13 @@ export function recordProjectSpend(
 /** OpenAI-style error body for an over-cap project. */
 export function projectCapErrorBody(cfg: ProjectCapsConfig, status: ProjectCapStatus) {
   const topUpUrl = cfg.topUpUrl || DEFAULT_TOP_UP_URL
-  const cap = status.capUsd.toFixed(2)
+  const cap = status.capUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6 })
   return {
-    message:
-      `This project hit its $${cap}/day spend limit. Add more USDC to your PayBox wallet to keep going ` +
+    message: cfg.lookup && status.capUsd === 0
+      ? 'Metered chat is paused. Ask the project owner to adjust the budget.'
+      : cfg.lookup
+      ? `This project reached its $${cap}/day chat budget. Ask the owner to adjust the budget or wait until 00:00 UTC.`
+      : `This project hit its $${cap}/day spend limit. Add more USDC to your PayBox wallet to keep going ` +
       `(${topUpUrl}), or wait for the limit to reset at 00:00 UTC.`,
     type: 'spend_ceiling_exceeded',
     code: 'project_daily_cap',

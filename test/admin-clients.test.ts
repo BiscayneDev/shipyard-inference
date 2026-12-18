@@ -36,7 +36,9 @@ test('verified admin only, no bearer fallback, full history and isolated project
       if(fail)return Response.json({},{status:503})
       return auth==='Bearer owner'?Response.json([owner]):Response.json({},{status:403})
     }
+    if(url.pathname==='/rest/v1/rpc/inference_is_owner')return Response.json(false)
     assert.equal(url.host,'gateway.invalid')
+    if(url.pathname.endsWith('/inference_project_limits')||url.pathname.endsWith('/shipyard_tender_credits'))return Response.json([])
     databaseReads++
     if(url.pathname.endsWith('/shipyard_api_keys'))return Response.json([])
     if(url.searchParams.has('event->>userId')){

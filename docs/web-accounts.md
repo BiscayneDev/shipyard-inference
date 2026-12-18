@@ -32,3 +32,15 @@ The read-only view at /dashboard/clients lists Auth signups separately from proj
 Apply scripts/inference-directory.sql to the site Auth database. Provision approved readers separately through a trusted database session using their immutable verified Auth UUID and matching email in inference_private.readers. Never grant this role based on a project label or an application key. Delete a reader row to revoke their dashboard access on the next request. The function requires an authenticated, verified, unbanned account with a matching UUID and email. The gateway also requires current site membership. Auth service secrets stay outside the Inference runtime.
 
 The web API returns signup and sign-in dates, project IDs, key labels and suffixes, and daily usage grouped by model and provider. It does not return key hashes, credentials, wallet addresses or prompts. No account reassignment or credential mutations are exposed.
+
+## Owner controls
+
+Apply scripts/inference-owner.sql to the Auth database and scripts/owner-projects.sql to the gateway database before rolling out the owner console. The migration leaves all readers read-only. Set can_manage only for the individually approved UUID and verified email in inference_private.readers. Reset it to false to revoke mutation access. The authenticated owner check runs on every write. Existing keys, identities, and project IDs are preserved.
+
+The Clients view can name projects, create, rename and revoke keys, or set a daily chat budget in USD. A zero budget pauses new metered chat requests. Reset removes the override and restores the configured default. New keys inherit uniform project scopes and tenant ID. They do not inherit a wallet. Creation is unavailable for delegated Dock credentials and mixed or model-restricted projects. Dock connection labels remain managed by Dock. Key revocation can take up to the existing key cache TTL to propagate.
+
+The UTC daily guard checks recorded spend before chat, messages and responses. Concurrent requests may take a project past its cap. Video and decisions are outside this guard. Uncapped accounts begin accruing spend at rollout. No prior usage is backfilled. A failed budget lookup returns 503. Existing connection reservations and settlement controls remain separate.
+
+Retention compares the selected UTC period with the preceding equal-length period. Returning means activity in both, newly active means only the current period, and lapsed means only the previous period. These are project groupings. A label is never used to infer that two projects belong to the same business.
+
+Channel revenue counts distinct mainnet settlements matched to an authenticated channel-close ledger entry by signature and amount. Cash margin subtracts recorded provider costs for the same period, which may include requests paid in another period. Missing or incomplete evidence suppresses margin. Deposits, standalone wallet payments, Dock budget debits, and modeled savings do not count as attributed receipts.
