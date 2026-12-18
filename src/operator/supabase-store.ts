@@ -71,6 +71,10 @@ export class SupabaseTelemetryStore implements TelemetryStore {
     return this.read(since,'')
   }
 
+  async financialEvents(since:number):Promise<StoredEvent[]> {
+    return this.read(since,'&kind=in.(request,settlement)')
+  }
+
   async requests(since:number,project?:string):Promise<StoredEvent[]> {
     const filter=project===undefined?'':'&event->>userId=eq.'+encodeURIComponent(project)
     return this.read(since,'&kind=eq.request'+filter)

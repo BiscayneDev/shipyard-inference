@@ -1307,7 +1307,11 @@ export function createGatewayApp(config: GatewayConfig): Hono {
     const { upto } = auth
     // Per-project daily cap (keyed requests whose project has a cap).
     const capProjectId = auth.account?.projectId
-    const overCap = await overProjectCap(config.projectCaps, capProjectId)
+    // Older accounts without an explicit project already share usage by user ID.
+    // Keep the separate Dock connection ledger scoped to explicit projects only.
+    const dailyProject = capProjectId ?? (config.projectCaps?.lookup ? auth.account?.userId : undefined)
+    const overCap = await overProjectCap(config.projectCaps, dailyProject).catch(() => 'unavailable' as const)
+    if (overCap === 'unavailable') return errorJson(c, 503, 'Project budget unavailable. Please retry.', 'api_error')
     if (overCap && config.projectCaps) {
       return c.json({ error: projectCapErrorBody(config.projectCaps, overCap) }, 402)
     }
@@ -1404,7 +1408,7 @@ export function createGatewayApp(config: GatewayConfig): Hono {
     }
     /** Record actual spend after the request completes (never blocks). */
     const recordSpend = async (costUsd: number | undefined): Promise<void> => {
-      if (ctx.billed !== false) recordProjectSpend(config.projectCaps, capProjectId, costUsd)
+      if (ctx.billed !== false) recordProjectSpend(config.projectCaps, dailyProject, costUsd)
       // Balance drawdown: debit ACTUAL cost from the shared credit ledger
       // (same identity topup credited). $0 cost never debits; BYO never
       // debits; idempotent per request id. Independent of config.spend —
@@ -1910,7 +1914,11 @@ export function createGatewayApp(config: GatewayConfig): Hono {
     const { upto } = auth
     // Per-project daily cap (keyed requests whose project has a cap).
     const capProjectId = auth.account?.projectId
-    const overCap = await overProjectCap(config.projectCaps, capProjectId)
+    // Older accounts without an explicit project already share usage by user ID.
+    // Keep the separate Dock connection ledger scoped to explicit projects only.
+    const dailyProject = capProjectId ?? (config.projectCaps?.lookup ? auth.account?.userId : undefined)
+    const overCap = await overProjectCap(config.projectCaps, dailyProject).catch(() => 'unavailable' as const)
+    if (overCap === 'unavailable') return c.json({ type: 'error' as const, error: { type: 'api_error', message: 'Project budget unavailable. Please retry.' } }, 503)
     if (overCap && config.projectCaps) {
       return c.json({ type: 'error' as const, error: projectCapErrorBody(config.projectCaps, overCap) }, 402)
     }
@@ -2001,7 +2009,7 @@ export function createGatewayApp(config: GatewayConfig): Hono {
           await finish(ctx)
           // Awaited settle: spend + one ledger row before the stream terminates. Failure throws into the stream catch.
           await connectionSettle(config.connectionBudget, connHold, id, ctx.costUsd, ctx.billed, { model: ctx.model, provider: ctx.provider })
-          if (ctx.billed !== false) recordProjectSpend(config.projectCaps, capProjectId, ctx.costUsd)
+          if (ctx.billed !== false) recordProjectSpend(config.projectCaps, dailyProject, ctx.costUsd)
           if (config.guardrails && guardText) {
             evaluateGuardrails(config, id, params, guardText, ctx.model)
           }
@@ -2067,7 +2075,7 @@ export function createGatewayApp(config: GatewayConfig): Hono {
       } catch {
         return c.json({ error: { message: 'Connection ledger write failed; response withheld.', type: 'service_unavailable', code: 'connection_ledger_unavailable', param: null } }, 503)
       }
-      if (ctx.billed !== false) recordProjectSpend(config.projectCaps, capProjectId, ctx.costUsd)
+      if (ctx.billed !== false) recordProjectSpend(config.projectCaps, dailyProject, ctx.costUsd)
       await recordAnchor(config.conversationAnchor, auth.account, ctx)
       const msgSessionReceipt = await recordSessionState(
         sessionPinStore,

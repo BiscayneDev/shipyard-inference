@@ -27,12 +27,12 @@ export async function directory(c:Context, probe:boolean):Promise<Signup[]|null>
   }
 }
 
-type KeySummary={label:string; status:string; created:number; suffix:string}
+type KeySummary={id?:string;renameLocked?:boolean;label:string; status:string; created:number; suffix:string}
 type Project={project:string; signup?:Omit<Signup,'id'>; keys:KeySummary[]; wallet:boolean}
 type Activity={project:string; day:string; model:string; provider:string; requests:number; tokens:number; cost:number; last:number}
 const clean=(s?:string)=>s?.replace(/(?:sk-|Bearer\s+)\S{8,}|[a-f0-9]{64,}/gi,'[redacted]').slice(0,120)??''
 
-export function clients(signups:Signup[], accounts:Account[], events:StoredEvent[],now:number){
+export function clients(signups:Signup[], accounts:Account[], events:StoredEvent[],now:number,owner=false){
   const projects=new Map<string,Project>()
   function ensure(id:string){
     let row=projects.get(id)
@@ -48,7 +48,7 @@ export function clients(signups:Signup[], accounts:Account[], events:StoredEvent
   for(const key of accounts){
     const row=ensure(key.projectId??key.userId)
     row.wallet ||= !!key.wallet
-    row.keys.push({label:clean(key.label),status:key.status,created:key.createdAt,suffix:key.last4?.slice(-4)??''})
+    row.keys.push({...(owner?{id:key.keyId,renameLocked:!!key.label?.startsWith('dock:')}:{}),label:clean(key.label),status:key.status,created:key.createdAt,suffix:key.last4?.slice(-4)??''})
   }
   const groups=new Map<string,Activity>()
   for(const e of events){
