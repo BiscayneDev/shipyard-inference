@@ -1,19 +1,8 @@
 import { Hono } from 'hono'
 import { isAllowedEmail } from './allow.js'
 
-/**
- * Sign-in for the Shipyard website. Email one-time code through Supabase Auth; the server then checks the
- * signed-in address against SHIPYARD_SITE_ALLOWED_EMAILS. Nothing here grants API access by itself.
- *
- * Env (names only): SHIPYARD_SITE_SUPABASE_URL, SHIPYARD_SITE_SUPABASE_ANON_KEY, SHIPYARD_SITE_ALLOWED_EMAILS.
- * Unset env = the page says sign-in is not configured and every check denies.
- */
-export function siteAuthConfig(env: NodeJS.ProcessEnv = process.env) {
-  const url = env.SHIPYARD_SITE_SUPABASE_URL?.trim() ?? ''
-  const anonKey = env.SHIPYARD_SITE_SUPABASE_ANON_KEY?.trim() ?? ''
-  const allowed = (env.SHIPYARD_SITE_ALLOWED_EMAILS ?? '').trim().length > 0
-  return { configured: Boolean(url && anonKey && allowed), url, anonKey }
-}
+import { authRequest, browserOnly, requireMember, saveSession, signOut, siteAuthConfig } from './session.js'
+export { siteAuthConfig } from './session.js'
 
 export const siteAuth = new Hono()
 
@@ -43,5 +32,37 @@ siteAuth.post('/api/auth/allowed', async (c) => {
     return c.json({ allowed: true, email })
   } catch {
     return c.json({ allowed: false, reason: 'auth_unreachable' }, 502)
+  }
+})
+
+siteAuth.get('/api/auth/session', browserOnly, async c => {
+  const identity = await requireMember(c)
+  return identity instanceof Response ? identity : c.json(identity)
+})
+siteAuth.post('/api/auth/logout', browserOnly, signOut)
+
+siteAuth.post('/api/auth/:step{code|verify}', browserOnly, async c => {
+  if (!siteAuthConfig().configured) return c.json({error:'Email sign-in is unavailable on this deployment.'},503)
+  const input = await c.req.json().catch(() => null)
+  const email = typeof input?.email === 'string' ? input.email.trim().toLowerCase() : ''
+  const verify = c.req.param('step') === 'verify'
+  const invalid = 'Check your code or request a new one.'
+  if (!email || email.length > 254 || !email.includes('@')) return c.json({error:'Enter a valid email address.'},400)
+  const allowed = isAllowedEmail(email,process.env.SHIPYARD_SITE_ALLOWED_EMAILS)
+  if (!allowed) return verify ? c.json({error:invalid},401) : c.json({sent:true})
+  if (verify && !/^\d{6,10}$/.test(String(input.code))) return c.json({error:invalid},400)
+  try {
+    const result = verify
+      ? await authRequest('verify',{email,token:String(input.code),type:'email'})
+      : await authRequest('otp',{email,create_user:false})
+    if (result.status === 429) return c.json({error:'Please wait before requesting another code.'},429)
+    if (result.status >= 500) throw Error()
+    if (!verify) return c.json({sent:true})
+    if (!result.ok) return c.json({error:invalid},401)
+    const session = await result.json() as Parameters<typeof saveSession>[1]
+    if (session.user.email?.toLowerCase() !== email || !saveSession(c,session)) return c.json({error:invalid},403)
+    return c.json({signedIn:true})
+  } catch {
+    return c.json({error:'Sign-in is temporarily unavailable. Try again.'},503)
   }
 })

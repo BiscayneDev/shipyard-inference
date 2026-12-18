@@ -122,6 +122,8 @@ import {
 // scripts/build-web.mjs (same pattern as the landing/manifesto/login pages).
 import { AGENT_DOCS } from './agent-docs.generated.js'
 import { siteAuth } from './src/site-auth/routes.js'
+import { browserOnly, requireMember, siteManaged, type Member } from './src/site-auth/session.js'
+import type { Account } from './dist/gateway/index.js'
 
 // ---------------------------------------------------------------------------
 // Config from the environment (set in the Vercel project).
@@ -614,23 +616,25 @@ ${navHtml('/connect')}
       </div>
       <div id="access">
         <div class="actions">
-          <button class="ss" id="createKey">Create API key</button>
-          <button class="secondary" id="walletConnect">Connect wallet</button>
+          <a class="btn" id="setupSignin" href="/login" data-signin>Sign in to get started →</a>
+          <button class="ss" id="createKey" hidden>Create API key</button>
+          <a href="/dashboard/#keys" id="manageExisting" hidden>Manage keys →</a>
         </div>
-        <p class="note cl">New self-serve keys are paused. Use a wallet or an existing key.</p>
-        <p class="note">Sign with a Solana wallet to get a wallet-linked key. Adding funds takes a separate approval. <a href="/models">See rates →</a></p>
-        <div id="walletList"></div>
-        <form class="actions" id="existing">
-          <input id="existingKey" type="password" autocomplete="off" required aria-label="Existing Shipyard API key" placeholder="Existing API key"/>
-          <button class="secondary" id="verify">Verify key</button>
-        </form>
+        <p class="note" id="projectNote" role="status"></p>
+        <p class="note cl">New project keys are paused. You can still use your existing keys.</p>
+        <details id="walletSetup">
+          <summary>Use a separate Solana wallet key</summary>
+          <p class="note">Sign a message to create a wallet key. This key, its funding and its usage stay separate from your account project. Adding USDC takes a separate approval. <a href="/models">See rates →</a></p>
+          <button class="secondary" id="walletConnect">Connect wallet</button>
+          <div id="walletList"></div>
+        </details>
         <div id="wstate" class="note" role="status"></div>
         <div id="werr" class="e" role="alert"></div>
       </div>
       <div id="out" hidden>
         <div class="section">
           <strong id="connected" class="green" role="status"></strong>
-          <div id="issued" hidden>
+          <div id="issued">
             <p class="note">Save this key securely before leaving. You won’t see it again.</p>
             <div class="actions">
               <input readonly type="password" class="key" id="keyval" aria-label="New API key"/>
@@ -638,7 +642,7 @@ ${navHtml('/connect')}
               <button data-copy="#keyval">Copy key</button>
             </div>
           </div>
-          <a href="/dashboard/#keys" class="note">Manage keys →</a>
+          <a href="/dashboard/#keys" id="manageIssued" class="note">Manage project keys →</a>
         </div>
         <details id="fundcard" hidden>
           <summary>Add USDC from your wallet</summary>
@@ -668,9 +672,9 @@ ${navHtml('/connect')}
         <p id="copyState" class="note" role="status"></p>
         <a id="setupGuide" href="/docs">Read the setup guide →</a>
       </div>
-      <details id="cli" class="ss" hidden>
+      <details id="cli" hidden>
         <summary>Install with the CLI instead</summary>
-        <p class="note">Run this in your terminal to issue a new key and configure Claude Code to route requests through Shipyard.</p>
+        <p class="note">Set SHIPYARD_API_KEY first. The CLI uses that key to configure Claude Code for Shipyard routing.</p>
         <pre><button class="copy" data-copy="#oneliner">Copy</button><code id="oneliner"></code></pre>
       </details>
       <details id="trycard" hidden>
@@ -682,7 +686,7 @@ ${navHtml('/connect')}
         </div>
         <div class="note" id="runstate" role="status"></div>
         <pre id="runout" class="hidden"></pre>
-        <a href="/dashboard/#billing">View billing →</a>
+        <a href="/dashboard/#billing" id="projectBilling">View project billing →</a>
       </details>
     </div>
   </section>
@@ -693,11 +697,11 @@ const $=s=>document.querySelector(s);
 const goals={
   app:['Connect your <em>app.</em>','Use your OpenAI SDK with a Shipyard key. Set the model to auto to route each request.'],
   coding:['Set up your <em>editor.</em>','Choose your coding tool below, then add your Shipyard key to its settings.'],
-  agent:['Connect your <em>agent.</em>','Use a separate key to track your agent’s usage. Connect a wallet to fund it with USDC or use a key you already have.']
+  agent:['Connect your <em>agent.</em>','Give your agent a dedicated project key so you can revoke its access independently.']
 };
 let goal='app';
 let _key='';
-$('#oneliner').textContent='npx shipyard-inference connect --route --url '+location.origin;
+$('#oneliner').textContent='test -n "$SHIPYARD_API_KEY" && npx shipyard-inference connect --route --url '+location.origin+' --key "$SHIPYARD_API_KEY"';
 function renderGoal(){
   const hash=location.hash.slice(1);
   goal=Object.hasOwn(goals,hash)?hash:hash==='explore'?hash:'app';
@@ -712,7 +716,7 @@ function renderGoal(){
   $('#toolChoice').hidden=goal!=='coding';
   $('#setupGuide').href=goal==='agent'?'/agents.md':goal==='coding'?'/docs#integrations':'/docs';
   $('#setupGuide').textContent=goal==='agent'?'Read the agent payment guide →':'Read the setup guide →';
-  $('#cli').hidden=goal!=='coding'||$('#tool').value!=='Claude Code'||!!_key;
+  $('#cli').hidden=goal!=='coding'||$('#tool').value!=='Claude Code';
   $('#copyState').textContent='';
   const snippets={
     app:['Python · OpenAI SDK','Install openai and save your key as SHIPYARD_API_KEY on the server. Running this example makes a paid request.',
@@ -733,19 +737,19 @@ function renderGoal(){
 window.addEventListener('hashchange',renderGoal);
 $('#tool').addEventListener('change',renderGoal);
 renderGoal();
-function showOut(d,existing=false){
+function showOut(d,wallet=false){
   if(!d.key)throw new Error('No key returned. Please try again.');
   _key=d.key;
-  $('#existingKey').value='';
   $('#access').hidden=true;
-  $('#issued').hidden=existing;
-  if(!existing)$('#keyval').value=_key;
-  $('#connected').textContent=existing?'Key verified':'Your key is ready';
+  $('#keyval').value=_key;
+  $('#connected').textContent=wallet?'Your separate wallet key is ready':'Your project key is ready';
   $('#out').hidden=false;
   $('#trycard').hidden=false;
-  $('#fundcard').hidden=!d.wallet;
+  $('#fundcard').hidden=!wallet;
+  $('#manageIssued').hidden=wallet;
+  $('#projectBilling').hidden=wallet;
   renderGoal();
-  if(d.wallet)refreshChannel();
+  if(wallet)refreshChannel();
 }
 $('#reveal').onclick=()=>{
   const field=$('#keyval');
@@ -760,22 +764,35 @@ async function getAccess(action){
   catch(e){$('#werr').textContent=e.message||'Unable to connect. Try again.'}
   finally{buttons.forEach(b=>b.disabled=false);state('')}
 }
-$('#existing').onsubmit=e=>{
-  e.preventDefault();
-  getAccess(async()=>{
-    state('Checking key…');
-    const key=$('#existingKey').value.trim();
-    if(!key)throw new Error('Enter your key first.');
-    const res=await fetch('/api/me',{headers:{authorization:'Bearer '+key}});
-    if(!res.ok)throw new Error('Could not verify this key. Check it and try again.');
+function updateSession(email){
+  if(document.body.dataset) document.body.dataset.account=email||'';
+  if(document.dispatchEvent)document.dispatchEvent(new CustomEvent('shipyard-session',{detail:email}));
+}
+const siteHeaders={'X-Shipyard-Site':'1'};
+function showAccount(email){
+  updateSession(email);
+  $('#setupSignin').hidden=!!email;
+  $('#manageExisting').hidden=!email;
+  $('#createKey').hidden=!email||document.body.classList.contains('closed');
+  $('#projectNote').textContent=email?'Signed in as '+email:'Sign in to create and manage keys for your project.';
+}
+async function checkSession(){
+  try{
+    const res=await fetch('/api/auth/session',{headers:siteHeaders,cache:'no-store'});
+    if(res.status===401){showAccount(null);return}
     const data=await res.json();
-    if(!data.account)throw new Error('Unable to load your account.');
-    showOut({key,wallet:data.account.wallet},true);
-  });
-};
+    if(!res.ok||!data.email||!data.projectId)throw new Error();
+    showAccount(data.email);
+  }catch{
+    $('#projectNote').textContent='Unable to check your account. Reload the page to try again.';
+  }
+}
+checkSession();
 $('#createKey').onclick=()=>getAccess(async()=>{
-  state('Creating key…');
-  const res=await fetch('/api/keys',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({label:goal})});
+  if($('#createKey').hidden)return;
+  state('Creating project key…');
+  const res=await fetch('/api/account/keys',{method:'POST',headers:{...siteHeaders,'content-type':'application/json'},body:JSON.stringify({label:goal})});
+  if(res.status===401){showAccount(null);throw new Error('Your session expired. Sign in again to create a key.')}
   const data=await res.json();
   if(!res.ok)throw new Error(data.error?.message||data.error||'Could not create a key.');
   showOut(data);
@@ -843,7 +860,7 @@ async function connectFlow(){
     button.textContent=wallet.name;
     button.onclick=()=>getAccess(async()=>{
       state('Approve the sign-in message in '+wallet.name+'.');
-      showOut(await walletMint(wallet));
+      showOut(await walletMint(wallet),true);
     });
     list.appendChild(button);
   }
@@ -956,8 +973,7 @@ $('.setup').addEventListener('click',async e=>{
 });
 </script></body></html>`
 
-// One in-memory API-key session for the dashboard, /keys and /me.
-// The gateway independently checks project scope for each request.
+// The account cookie stays server-managed. Keys are issued only on an explicit action.
 function dashboardHtml(): string {
   return closedPage(`<!doctype html><html lang="en"><head><meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
@@ -986,7 +1002,28 @@ ${SELF_SERVE_CSS}
 .dash .card .bar{margin-top:14px}
 .dash dialog{color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:16px;width:min(92%,420px);padding:24px}
 .dash dialog::backdrop{background:#11284073}
-.dash .access{max-width:none}
+.dash #gate{display:grid;grid-template-columns:1.15fr 1fr;gap:7%;align-items:center;margin:10vh 0}
+#gate .sub{max-width:35ch}
+#gate svg{display:block;width:100%;border-radius:18px}
+#gate a+a{margin-left:22px;font-size:14px}
+.dash #acct{font:13px var(--mono)}
+.dash .grid>.card{margin:12px 0;display:flex;flex-direction:column;align-items:stretch}
+.dash .grid>.card>a{margin-top:auto;padding-top:18px}
+.dash .keyrow button+button{margin-left:8px}
+.dash .surface{display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px;font-variant-numeric:tabular-nums}
+.dash .surface .muted{grid-column:1/-1}
+.dash #activity .surface .muted{display:none}
+.dash progress{display:block;width:100%;border:none;appearance:none;background:var(--panel2);border-radius:4px;height:8px;overflow:hidden;grid-column:1/-1;color:var(--fg)}
+.dash progress::-webkit-progress-bar{background:var(--panel2)}
+.dash progress::-webkit-progress-value{background:var(--fg)}
+.dash progress::-moz-progress-bar{background:var(--fg)}
+.dash .limit progress{margin:14px 0}
+.dash .limit progress::-webkit-progress-value{background:var(--orange)}
+.dash .limit progress::-moz-progress-bar{background:var(--orange)}
+.dash #another label{margin-top:0}
+.dash .keytext{font-size:14px}
+@media(max-width:760px){.dash #gate{grid-template-columns:1fr;gap:36px;margin:42px 0}#gate svg{max-height:260px;background:var(--fg)}}
+
 .dash .loadrow input{min-width:min(100%,200px)}
 .dash .loadrow button{margin-top:0}
 .dash .keytext{white-space:pre-wrap;overflow-wrap:anywhere}
@@ -1000,37 +1037,38 @@ ${SELF_SERVE_CSS}
 </style></head><body>
 ${navHtml('/dashboard/')}
 <main class="wrap dash">
-<div class="bar"><span class="pill">Dashboard</span><div id="identity" hidden><span id="acct" class="note"></span> <button class="quiet" id="signout">Disconnect key</button></div></div>
+<p id="loading" class="note" role="status">Opening dashboard…</p>
+<p id="load-error" role="alert" class="err"></p>
+<button id="retry" hidden>Try again</button>
+<section id="gate" hidden>
+  <div>
+    <span class="pill">Dashboard</span>
+    <h1>Your inference,<br/><em>at a glance.</em></h1>
+    <p class="sub">Sign in to manage API keys, see what your agents use and track spending across your project.</p>
+    <a class="btn" href="/login" data-signin>Sign in</a><a href="/docs">Read the docs →</a>
+  </div>
+  <svg viewBox="0 0 440 380" fill="none" aria-hidden="true">
+    <defs><pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="10" cy="10" r="1" fill="#ccd6df" opacity=".25"/></pattern></defs>
+    <rect width="440" height="380" fill="#112840"/><rect width="440" height="380" fill="url(#dots)"/>
+    <g stroke="#faf8f1" stroke-opacity=".28"><circle cx="220" cy="190" r="150"/><circle cx="220" cy="190" r="108"/><circle cx="220" cy="190" r="65"/></g>
+    <g stroke="#ccd6df" stroke-width="1.5">
+      <path d="M0 190H220C300 190 265 70 365 70H440M220 190C300 190 265 310 365 310H440M220 190H440"/>
+      <path d="M0 70H75C175 70 140 190 220 190M0 310H75C175 310 140 190 220 190"/>
+    </g>
+    <path d="M0 310H75C175 310 140 190 220 190S265 70 365 70H440" stroke="#ff7436" stroke-width="3"/>
+    <g fill="#faf8f1"><circle cx="70" cy="70" r="5"/><circle cx="70" cy="190" r="5"/><circle cx="370" cy="190" r="5"/><circle cx="370" cy="310" r="5"/></g>
+    <g fill="#ff7436"><circle cx="70" cy="310" r="6"/><circle cx="370" cy="70" r="6"/></g>
+    <circle cx="220" cy="190" r="38" fill="#faf8f1"/><path d="M202 206 234 174v32zm11-5h16V185z" fill="#112840" fill-rule="evenodd"/><circle cx="211" cy="183" r="5" fill="#ed510f"/>
+  </svg>
+</section>
+<div id="member" hidden>
+<div class="bar"><span class="pill">Dashboard</span><span id="acct" class="muted"></span></div>
 <h1 id="heading">Project <em>overview.</em></h1>
 <nav class="views" aria-label="Dashboard">
   <a href="#overview">Overview</a><a href="#keys">API keys</a><a href="#usage">Usage</a><a href="#billing">Billing</a>
 </nav>
 <p class="sub" id="description"></p>
-<div id="gate">
-  <form id="access" class="card access">
-    <label for="key">Shipyard API key</label>
-    <div class="loadrow"><input id="key" type="password" autocomplete="off" required placeholder="sk-shipyard-…"/><button id="load">Open dashboard</button></div>
-    <p class="note">Use one key to see your project across all four views. <a href="#keys" id="needkey">Need a key?</a></p>
-  </form>
-  <div id="start" hidden>
-    <form class="card ss" id="first">
-      <strong>Create your first key</strong>
-      <p class="note">New projects start with a $${selfServeDailyCapUsd(process.env)} daily spending limit shared across their keys.</p>
-      <label for="label0">Name (optional)</label>
-      <div class="loadrow"><input id="label0" maxlength="64" placeholder="My app"/><button id="create0">Create key</button></div>
-    </form>
-    <p class="cl">Self-serve key creation is paused. <a href="/connect#agent">See wallet setup →</a></p>
-  </div>
-</div>
-<p id="load-error" role="status" class="err"></p>
-<div id="fresh" hidden class="card">
-  <strong>Save your new key</strong>
-  <p class="note">You won’t be able to see this key again after dismissing it or leaving this page.</p>
-  <pre class="keytext"><button class="copy" data-copy="freshkey">Copy</button><span id="freshkey"></span></pre>
-  <details><summary>Environment variables</summary><pre class="keytext"><button class="copy" data-copy="snippet">Copy</button><span id="snippet"></span></pre></details>
-  <button id="dismiss">I’ve saved my key</button>
-</div>
-<div id="out" hidden>
+<div id="out">
   <section data-view="overview" hidden>
     <div class="bar"><strong>Last 24 hours</strong><button class="quiet" id="refresh">Refresh</button></div>
     <dl class="kpis">
@@ -1040,12 +1078,18 @@ ${navHtml('/dashboard/')}
     </dl>
     <p class="note" id="baseline"></p>
     <div class="grid">
-      <div class="card"><h2>Usage</h2><p id="activity"></p><a href="#usage">See usage by task →</a></div>
-      <div class="card"><h2>Billing</h2><p id="funding"></p><a href="#billing">Review billing →</a></div>
+      <div class="card"><h2>Spend by task</h2><div id="activity"></div><a href="#usage">See all usage →</a></div>
+      <div class="card limit"><h2>Daily limit</h2><div id="funding" class="metric"></div><progress aria-label="Daily spend" hidden></progress><p class="note" id="funding-note"></p><a href="#billing">Review billing →</a></div>
     </div>
     <p class="note"><a href="/docs">Connect an app</a> · <a href="/playground">Open Playground</a> · <a href="/models">Explore models</a></p>
   </section>
   <section data-view="keys" hidden>
+    <div id="fresh" hidden class="card">
+      <strong>Save your new key</strong>
+      <p class="note">This is the only time it will appear. Keep it private.</p>
+      <pre class="keytext"><button class="copy">Copy</button><span id="freshkey"></span></pre>
+      <button id="dismiss">I’ve saved my key</button>
+    </div>
     <form id="another" class="card ss">
       <label for="label1">New key name</label>
       <div class="loadrow"><input id="label1" maxlength="64" placeholder="Staging"/><button id="create1">Create key</button></div>
@@ -1066,18 +1110,18 @@ ${navHtml('/dashboard/')}
     <a href="/models">Check model rates →</a>
   </section>
   <section data-view="billing" hidden>
-    <div class="card" id="budget" hidden>
-      <div class="bar"><strong>Daily project limit</strong><span id="limit"></span></div>
-      <progress aria-label="Daily spend" style="width:100%;accent-color:var(--fg)" hidden></progress>
-      <p class="note">Shared by all project keys. Resets at 00:00 UTC.</p>
+    <div class="card limit">
+      <h2>Daily project limit</h2>
+      <div id="limit" class="metric"></div>
+      <progress aria-label="Daily spend" hidden></progress>
+      <p id="reset" class="note"></p>
     </div>
-    <div class="grid">
-      <div class="card"><strong>Payment channel</strong><div id="channel" class="metric"></div><p class="note" id="payer"></p><a href="/connect#agent">Wallet setup →</a></div>
-      <div class="card"><strong>Accrued earnings</strong><div class="metric" id="kick"></div><p class="note">Earnings from sponsored placements for this key. Payouts are temporarily paused.</p></div>
-    </div>
-    <p class="note">Project spending and limits are shared across keys. Wallet details and earnings apply to the current key.</p>
+    <div class="card"><strong>Last 24 hours</strong><div class="metric" id="recent"></div>
+    <p class="note">This rolling total includes all keys in the project. The daily spending limit follows the UTC calendar day.</p>
+    <a href="#usage">Review usage →</a></div>
     <a href="/models">View prices and payment options →</a>
   </section>
+</div>
 </div>
 <dialog id="edit" aria-labelledby="edit-title">
   <form id="change">
@@ -1096,9 +1140,9 @@ const views={
   overview:['Project <em>overview.</em>','Check your request volume, costs and savings from automatic routing.'],
   keys:['API <em>keys.</em>','Give each app or agent a separate key so you can revoke access independently.'],
   usage:['Project <em>usage.</em>','See which tasks drive spending across all your project keys.'],
-  billing:['Project <em>billing.</em>','Check your payment channel and earnings for this key.']
+  billing:['Project <em>billing.</em>','Track spending and limits across all your project keys.']
 };
-let session='',view='',pendingEdit;
+let view='',pendingEdit;
 function navigate(){
   const hash=location.hash.slice(1);
   view=Object.hasOwn(views,hash)?hash:location.pathname==='/keys'?'keys':location.pathname==='/me'?'usage':'overview';
@@ -1108,94 +1152,78 @@ function navigate(){
     if(a.hash==='#'+view)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
   });
   document.querySelectorAll('[data-view]').forEach(el=>el.hidden=el.dataset.view!==view);
-  $('#start').hidden=view!=='keys';
-  $('#needkey').hidden=view==='keys';
-  if(!session)return;
+  if($('#member').hidden)return;
   if(view==='keys')loadKeys();
-  if(view==='usage')loadUsage();
-}
-function disconnect(){
-  try{sessionStorage.removeItem('shipyard_dev_key')}catch{}
-  location.reload();
+  if(view==='usage')loadUsage($('#period').value);
 }
 async function request(path,method='GET',body){
-  const headers={'content-type':'application/json'};
-  if(session)headers.authorization='Bearer '+session;
-  const response=await fetch(path,{method,headers,body:JSON.stringify(body)});
+  const headers={'content-type':'application/json','X-Shipyard-Site':'1'};
+  const response=await fetch('/api/account/'+path,{method,headers,body:JSON.stringify(body),credentials:'same-origin',cache:'no-store'});
   const data=await response.json();
+  if((response.status===401||response.status===403)&&data.code!=='self_serve_closed'){
+    document.dispatchEvent(new CustomEvent('shipyard-session',{detail:''}));
+    $('#member').hidden=true;
+    $('#edit').close();
+    dismiss();
+    $('#gate').hidden=false;
+    throw new Error(response.status===403?data.error:'');
+  }
   if(!response.ok)throw new Error(data.error?.message||data.error||'Please try again.');
   return data;
 }
-function showFresh(key){
-  $('#freshkey').textContent=key;
-  $('#snippet').textContent='export OPENAI_BASE_URL='+location.origin+'/v1\\nexport OPENAI_API_KEY='+key+'\\nexport ANTHROPIC_BASE_URL='+location.origin+'\\nexport ANTHROPIC_API_KEY='+key;
-  $('#fresh').hidden=false;
-}
-$('#dismiss').onclick=()=>{
+function dismiss(){
   $('#fresh').hidden=true;
-  $('#freshkey').textContent=$('#snippet').textContent='';
+  $('#freshkey').textContent='';
+  $('#another').hidden=false;
+}
+$('#dismiss').onclick=dismiss;
+$('#fresh .copy').onclick=async function(){
+  try{await navigator.clipboard.writeText($('#freshkey').textContent);this.textContent='Copied'}
+  catch{this.textContent='Select manually'}
+  setTimeout(()=>this.textContent='Copy',1600);
 };
-document.querySelectorAll('#fresh .copy').forEach(button=>button.onclick=async()=>{
-  try{await navigator.clipboard.writeText($('#'+button.dataset.copy).textContent);button.textContent='Copied'}
-  catch{button.textContent='Select manually'}
-  setTimeout(()=>button.textContent='Copy',1600);
-});
 async function perform(action){
-  if($('#load').disabled)return;
+  if($('#refresh').disabled)return;
   $('#load-error').textContent='';
-  const buttons=document.querySelectorAll('#load,#create0,#create1,#refresh,#confirm');
+  const buttons=document.querySelectorAll('#retry,#create1,#refresh,#confirm');
   buttons.forEach(b=>b.disabled=true);
-  try{await action()}catch(e){$('#load-error').textContent=e.message}
-  finally{buttons.forEach(b=>b.disabled=false)}
+  try{await action()}catch(e){$('#load-error').textContent=e.message;$('#retry').hidden=!$('#member').hidden||!$('#gate').hidden}
+  finally{$('#loading').hidden=true;buttons.forEach(b=>b.disabled=false)}
 }
 async function load(){
-  const data=await request('/api/me?limits=1');
-  $('#acct').textContent=data.account.label||data.account.userId;
+  const data=await request('me?limits=1');
+  document.dispatchEvent(new CustomEvent('shipyard-session',{detail:data.account.email}));
+  $('#acct').textContent=data.account.email||data.account.label||data.account.userId;
   $('#reqs').textContent=data.requests.toLocaleString();
   $('#spent').textContent=money(data.spentUsd);
   $('#saved').textContent=money(data.savedUsd);
   $('#baseline').textContent=data.baselineUsd?'Compared with '+money(data.baselineUsd)+' at baseline rates.':'No baseline comparison available yet.';
-  $('#activity').textContent=data.requests?'Review which tasks used the most tokens and how their costs changed.':'No project requests in the last 24 hours. Try a prompt in Playground.';
+  $('#recent').textContent=money(data.spentUsd);
   const daily=data.daily;
-  $('#budget').hidden=!daily;
-  if(daily){
-    const meter=$('#budget progress');
-    const known=Number.isFinite(daily.spentUsd);
-    meter.hidden=!known||daily.capUsd===0;
-    meter.max=daily.capUsd||1;
-    meter.value=daily.spentUsd||0;
-    $('#limit').textContent=(known?money(daily.spentUsd)+' used of ':'Usage unavailable · ')+money(daily.capUsd);
-  }
-  $('#funding').textContent=daily&&Number.isFinite(daily.spentUsd)&&daily.spentUsd>=daily.capUsd?'Daily limit reached. Resets at 00:00 UTC.':data.channel?'Active payment channel with a '+money(data.channel.ceilingUsd)+' ceiling.':'No active payment channel for this key.';
-  $('#channel').textContent=data.channel?money(data.channel.ceilingUsd)+' ceiling':'No open channel';
-  $('#payer').textContent=data.channel?'Payer · '+data.channel.payer:'You can still pay per request when supported.';
-  $('#kick').textContent=money(data.kickbacksUsd);
-  $('#identity').hidden=$('#out').hidden=false;
-  $('#gate').hidden=true;
-  $('#key').value='';
-  navigate();
-}
-async function connect(key){
-  session=key;
-  try{await load()}catch(error){session='';throw error}
-}
-$('#access').onsubmit=e=>{e.preventDefault();perform(()=>connect($('#key').value.trim()))};
-$('#refresh').onclick=()=>perform(load);
-$('#signout').onclick=disconnect;
-$('#first').onsubmit=e=>{
-  e.preventDefault();
-  perform(async()=>{
-    const data=await request('/api/keys','POST',{label:$('#label0').value.trim()});
-    showFresh(data.key);
-    await connect(data.key);
+  const capped=Number.isFinite(daily?.capUsd);
+  const known=capped&&Number.isFinite(daily.spentUsd);
+  document.querySelectorAll('.limit progress').forEach(meter=>{
+    meter.hidden=!known||daily.capUsd<=0;
+    if(!meter.hidden){meter.max=daily.capUsd;meter.value=daily.spentUsd}
   });
-};
+  $('#funding').textContent=known?money(Math.max(0,daily.capUsd-daily.spentUsd))+' left':capped?money(daily.capUsd):'Unavailable';
+  $('#limit').textContent=known?money(daily.spentUsd)+' used of '+money(daily.capUsd):capped?money(daily.capUsd):'Unavailable';
+  $('#funding-note').textContent=$('#reset').textContent=!capped?'No limit information is available.':!known?'Daily spending is unavailable.':daily.spentUsd>=daily.capUsd?'Limit reached. Resets at 00:00 UTC.':'Shared across project keys. Resets at 00:00 UTC.';
+  $('#member').hidden=false;
+  $('#gate').hidden=$('#retry').hidden=true;
+  navigate();
+  if(view!=='usage'||$('#period').value!=='24h')loadUsage('24h');
+}
+$('#retry').onclick=$('#refresh').onclick=()=>perform(load);
 $('#another').onsubmit=e=>{
   e.preventDefault();
   perform(async()=>{
-    const data=await request('/api/dev/keys','POST',{label:$('#label1').value.trim()});
+    const data=await request('keys','POST',{label:$('#label1').value.trim()});
     $('#label1').value='';
-    showFresh(data.key);
+    $('#freshkey').textContent=data.key;
+    $('#another').hidden=true;
+    $('#fresh').hidden=false;
+    $('#fresh .copy').focus();
     await loadKeys();
   });
 };
@@ -1205,7 +1233,7 @@ function edit(key,revoke){
   $('#edit-title').textContent=(revoke?'Revoke ':'Rename ')+(key.label||key.masked)+'?';
   $('#rename').hidden=revoke;
   $('#newname').value=key.label||'';
-  $('#warning').textContent=revoke?(key.current?'This will also disconnect your dashboard. ':'')+'Apps using this key will stop working.':'';
+  $('#warning').textContent=revoke?'Apps using this key will stop working.':'';
   $('#confirm').textContent=revoke?'Revoke key':'Save name';
   $('#edit').showModal();
 }
@@ -1214,10 +1242,9 @@ $('#change').onsubmit=e=>{
   const {key,revoke}=pendingEdit;
   $('#edit').close();
   perform(async()=>{
-    const path='/api/dev/keys/'+encodeURIComponent(key.id);
+    const path='keys/'+encodeURIComponent(key.id);
     if(revoke)await request(path+'/revoke','POST');
     else await request(path,'PATCH',{label:$('#newname').value});
-    if(revoke&&key.current)return disconnect();
     await loadKeys();
   });
 };
@@ -1226,14 +1253,14 @@ async function loadKeys(){
   rows.textContent='';
   $('#count').textContent='Loading keys…';
   try{
-    const data=await request('/api/dev/keys');
+    const data=await request('keys');
     $('#count').textContent=data.activeCount+' active keys of '+data.maxActive;
     for(const key of data.keys){
       const row=document.createElement('div');
       row.className='bar keyrow';
       const info=document.createElement('div');
       const name=document.createElement('strong');
-      name.textContent=(key.label||'Untitled')+(key.current?' · Current key':'');
+      name.textContent=key.label||'Untitled';
       const detail=document.createElement('div');
       detail.className='muted';
       detail.textContent=[key.masked,new Date(key.createdAt).toLocaleDateString(),key.status].join(' · ');
@@ -1250,39 +1277,37 @@ async function loadKeys(){
     }
   }catch(e){$('#count').textContent=e.message}
 }
-function usageRows(surfaces){
-  return (surfaces||[]).filter(function(s){return s.requests>0}).sort(function(a,b){return b.spentUsd-a.spentUsd}).map(function(s){
-    var arrow=s.direction==='up'?'↑':s.direction==='down'?'↓':'';
-    var delta=(s.deltaPct===null||s.deltaPct===undefined)?'':' '+(arrow?arrow+Math.abs(s.deltaPct)+'%':'·'+Math.round(s.deltaPct)+'%');
-    var tok=s.inputTokens+s.outputTokens;
-    tok=tok>=1000000?(tok/1000000).toFixed(1)+'M':tok>=1000?Math.round(tok/1000)+'k':String(tok);
-    // Defense in depth: the surface enum is bounded upstream, but the label is
-    // HTML-escaped at the render boundary anyway — nothing unescaped is spliced in.
-    var esc=function(t){return (t==null?'':String(t)).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')};
-    return '<div class="surface"><b>'+esc(s.surface)+'</b> $'+(Number(s.spentUsd)||0).toFixed(2)+' · '+s.requests+' reqs · '+tok+' tok'+delta+'</div>';
-  }).join('')
+function usageRows(surfaces,compact=false){
+  const rows=(surfaces||[]).filter(s=>s.requests>0).sort((a,b)=>b.spentUsd-a.spentUsd);
+  const total=rows.reduce((sum,s)=>sum+(Number(s.spentUsd)||0),0);
+  const escape=t=>String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  return (compact?rows.slice(0,3):rows).map(s=>{
+    const spend=Number(s.spentUsd)||0;
+    const cost=spend.toLocaleString('en-US',{style:'currency',currency:'USD',maximumFractionDigits:6});
+    const delta=Number.isFinite(s.deltaPct)?' · '+(s.direction==='down'?'↓':'↑')+Math.abs(s.deltaPct)+'%':'';
+    const tokens=(Number(s.inputTokens)||0)+(Number(s.outputTokens)||0);
+    const details=compact?'':'<span class="muted">'+Number(s.requests).toLocaleString()+' requests · '+tokens.toLocaleString()+' tokens'+delta+'</span>';
+    const bar=total>0?'<progress aria-hidden="true" max="'+total+'" value="'+spend+'"></progress>':'';
+    return '<div class="surface"><b>'+escape(s.surface)+'</b><span>'+cost+'</span>'+bar+details+'</div>';
+  }).join('');
 }
-async function loadUsage(){
-  const period=$('#period').value;
-  $('#usage').textContent='Loading usage…';
+async function loadUsage(period){
+  const active=()=>period===$('#period').value;
+  if(active())$('#usage').textContent='Loading usage…';
   try{
-    const data=await request('/api/me/usage?window='+period);
-    if(period!==$('#period').value)return;
+    const data=await request('me/usage?window='+period);
+    if(period==='24h')$('#activity').innerHTML=usageRows(data.surfaces,true)||'No requests in the last 24 hours.';
+    if(!active())return;
     $('#usage-window').textContent=data.window;
     $('#usage').innerHTML=usageRows(data.surfaces)||'No requests in this period.';
-  }catch{if(period===$('#period').value)$('#usage').textContent='Usage unavailable. Try again later.'}
+  }catch{
+    if(period==='24h')$('#activity').textContent='Usage unavailable.';
+    if(active())$('#usage').textContent='Usage unavailable. Try again later.';
+  }
 }
-$('#period').onchange=loadUsage;
+$('#period').onchange=()=>loadUsage($('#period').value);
 window.addEventListener('hashchange',navigate);
-navigate();
-const url=new URL(location.href);
-let initial=url.searchParams.get('key');
-try{initial ||= sessionStorage.getItem('shipyard_dev_key')}catch{}
-if(url.searchParams.has('key')){
-  url.searchParams.delete('key');
-  history.replaceState(null,'',url);
-}
-if(initial)perform(()=>connect(initial));
+perform(load);
 </script></body></html>`, SELF_SERVE_KEYS)
 }
 
@@ -1977,8 +2002,22 @@ select();
 </script></body></html>`
 
 // ---------------------------------------------------------------------------
-const app = new Hono()
-app.use('*', cors({ origin: '*' }))
+const app = new Hono<{ Variables: { member?: Member } }>()
+const publicCors = cors({ origin: '*' })
+app.use('*', async (c, next) => {
+  if (c.req.path.startsWith('/api/account/') || c.req.path.startsWith('/api/auth/')) return next()
+  if (!c.req.path.startsWith('/api/') && !c.req.path.startsWith('/v1/')) {
+    c.header('Content-Security-Policy', "frame-ancestors 'self'")
+    c.header('Referrer-Policy', 'no-referrer')
+  }
+  return publicCors(c,next)
+})
+app.use('/api/account/*', browserOnly, async (c,next) => {
+  const member = await requireMember(c)
+  if (member instanceof Response) return member
+  c.set('member',member)
+  await next()
+})
 app.get('/healthz', async (c) => {
   const base = {
     status: 'ok' as 'ok' | 'degraded',
@@ -2004,11 +2043,11 @@ app.get('/healthz', async (c) => {
 
 // Landing page at `/`. Registered before the operator mount so it wins over the
 // operator's static catch-all (which otherwise serves the dashboard SPA here).
-// The dashboard SPA itself is served from /dashboard/ as static CDN assets.
+// The operator SPA has separate static assets under /operator/.
 app.get('/', (c) => c.html(LANDING_HTML))
 // Manifesto page at `/manifesto` — the Death to Tokenmaxxing thesis post.
 app.get('/manifesto', (c) => c.html(sitePage(MANIFESTO_HTML, '/manifesto')))
-// Sign-in page at `/login`, and its two JSON endpoints (config, allowlist check).
+// Email verification and first-party web sessions.
 app.get('/login', (c) => c.html(c.req.query('dialog') === '1'
   ? LOGIN_HTML.replace('<body>', '<body class="embedded">')
   : sitePage(LOGIN_HTML, '/login')))
@@ -2215,21 +2254,24 @@ app.post('/api/keys', async (c) => {
   })
 })
 
-// Developer key management — the bearer key is the developer's identity; every
-// action is scoped to that key's project. Registered before the /api/* hub
-// middleware and the operator mount so these stay fast and developer-owned.
-const devCaller = async (c: Context) => {
-  const auth = await resolveAuth({ keyStore }, c.req.header('authorization'))
-  return auth.ok && auth.account ? auth.account : undefined
+// Web projects are managed by the verified member, never by a deployed app key.
+function memberAccount(identity: Member): Account {
+  return { userId: identity.userId, projectId: identity.projectId, status:'active', createdAt:0 }
 }
-const devUnauthorized = { error: 'Paste an active Shipyard API key to manage your keys.' }
-app.get('/api/dev/keys', async (c) => {
+const devCaller = async (c: Context) => {
+  const member = c.get('member') as Member | undefined
+  if (member) return memberAccount(member)
+  const auth = await resolveAuth({ keyStore }, c.req.header('authorization'))
+  return auth.ok && auth.account && !siteManaged(auth.account.projectId) ? auth.account : undefined
+}
+const devUnauthorized = { error: 'Project administration requires the project owner.' }
+app.on('GET', ['/api/dev/keys', '/api/account/keys'], async (c) => {
   const caller = await devCaller(c)
   if (!caller) return c.json(devUnauthorized, 401)
   const r = await listDevKeys(keyStore, caller)
   return c.json(r.body, r.status as 200)
 })
-app.post('/api/dev/keys', async (c) => {
+app.on('POST', ['/api/dev/keys', '/api/account/keys'], async (c) => {
   const caller = await devCaller(c)
   if (!caller) return c.json(devUnauthorized, 401)
   if (!SELF_SERVE_KEYS) return c.json(SELF_SERVE_CLOSED_BODY, 403)
@@ -2237,13 +2279,13 @@ app.post('/api/dev/keys', async (c) => {
   const r = await createDevKey(keyStore, caller, body)
   return c.json(r.body, r.status as 201)
 })
-app.post('/api/dev/keys/:id/revoke', async (c) => {
+app.on('POST', ['/api/dev/keys/:id/revoke', '/api/account/keys/:id/revoke'], async (c) => {
   const caller = await devCaller(c)
   if (!caller) return c.json(devUnauthorized, 401)
   const r = await revokeDevKey(keyStore, caller, c.req.param('id'))
   return c.json(r.body, r.status as 200)
 })
-app.patch('/api/dev/keys/:id', async (c) => {
+app.on('PATCH', ['/api/dev/keys/:id', '/api/account/keys/:id'], async (c) => {
   const caller = await devCaller(c)
   if (!caller) return c.json(devUnauthorized, 401)
   const body = (await c.req.json().catch(() => ({}))) as { label?: unknown }
@@ -2393,8 +2435,10 @@ app.use('/api/*', async (c, next) => {
 // A developer's own earnings — routing savings (live, per-user from the hub) +
 // idle-attention kickbacks. Key-authed; registered after the hub-boot middleware
 // (so it has data) and before the operator mount (so it isn't swallowed).
-app.get('/api/me', async (c) => {
-  const auth = await resolveAuth({ keyStore }, c.req.header('authorization'))
+app.on('GET', ['/api/me', '/api/account/me'], async (c) => {
+  const member = c.get('member')
+  const auth = member ? { ok:true, account:memberAccount(member) } :
+    await resolveAuth({ keyStore }, c.req.header('authorization'))
   if (!auth.ok || !auth.account) {
     return c.json({ error: 'invalid or missing API key' }, 401)
   }
@@ -2413,9 +2457,9 @@ app.get('/api/me', async (c) => {
   const daily = project && cap !== undefined && c.req.query('limits') === '1'
     ? { capUsd: cap, spentUsd: await projectSpendStore.spent(project, utcDay(Date.now())).catch(() => null) }
     : undefined
-  return c.json({
+  const summary = {
     daily,
-    account: {
+    account: member ? { ...member, label:member.email } : {
       userId: auth.account.userId,
       wallet: auth.account.wallet ?? null,
       label: auth.account.label ?? null,
@@ -2426,6 +2470,11 @@ app.get('/api/me', async (c) => {
     baselineUsd: r6(baseline),
     savedUsd: r6(saved),
     savedPct: baseline > 0 ? Math.round((saved / baseline) * 100) : 0,
+  }
+  // Wallet and credit balances belong to a specific credential, not the entire project.
+  if (member) return c.json(summary)
+  return c.json({
+    ...summary,
     // Kickbacks accrued on this account's own (billed, attested) traffic, and the
     // sponsored line currently served to it — rendered in the status line. Durable.
     kickbacksUsd: r6(await gatewayTender.balance(auth.account.userId)),
@@ -2465,8 +2514,10 @@ const windowLabel = (ms: number): string => {
   }
   return `${Math.max(1, Math.round(ms / 1000))}s`
 }
-app.get('/api/me/usage', async (c) => {
-  const auth = await resolveAuth({ keyStore }, c.req.header('authorization'))
+app.on('GET', ['/api/me/usage', '/api/account/me/usage'], async (c) => {
+  const member = c.get('member')
+  const auth = member ? { ok:true, account:memberAccount(member) } :
+    await resolveAuth({ keyStore }, c.req.header('authorization'))
   if (!auth.ok || !auth.account) {
     return c.json({ error: 'invalid or missing API key' }, 401)
   }
@@ -2481,7 +2532,7 @@ app.get('/api/me/usage', async (c) => {
   const usageKey = auth.account.projectId ?? auth.account.userId
   const rollup = hub.usageRollup(windowMs, { userId: usageKey })
   return c.json({
-    account: {
+    account: member ? { ...member, label:member.email } : {
       userId: auth.account.userId,
       wallet: auth.account.wallet ?? null,
       label: auth.account.label ?? null,

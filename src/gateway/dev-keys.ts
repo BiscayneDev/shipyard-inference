@@ -1,12 +1,8 @@
 /**
  * Developer self-serve key management.
  *
- * Holding an active key is the developer's identity: from it they can list the
- * keys in their project (masked), create more, relabel, and revoke. A
- * developer's first key (from /connect or /keys) anchors their project; every
- * key created from it joins that project. No accounts or passwords yet: this
- * is the smallest version that makes getting and managing keys easy. Wallet
- * sign-in can replace "paste a key" later without changing the data model.
+ * The host supplies the authorized project owner. Verified web accounts and
+ * legacy bearer-managed projects share the same scoped key operations.
  *
  * Framework-free: each handler returns `{ status, body }` for the host route.
  */

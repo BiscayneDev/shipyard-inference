@@ -15,121 +15,58 @@
 
 <main class="wrap signin">
   <section class="card" aria-labelledby="signin-title">
-    <h1 id="signin-title">Sign in to <em>Shipyard.</em></h1>
-    <p class="lede">Invited members can sign in by email. To manage API usage, <a href="/dashboard/" target="_top">open the dashboard with your key</a>.</p>
-
-    <div id="notice" class="msg err" role="status" hidden>Sign-in is not set up on this deployment yet.</div>
-
-    <form id="step-email" novalidate>
-      <label for="email">Email</label>
-      <input id="email" type="email" autocomplete="email" inputmode="email" required placeholder="you@example.com"/>
-      <button id="send" type="submit">Send code</button>
+    <span class="pill">Shipyard Inference</span>
+    <h1 id="signin-title">Welcome <em>back.</em></h1>
+    <p id="hint">Sign in with the email address on your invitation.</p>
+    <form id="step-email">
+      <label for="email">Email address</label>
+      <input id="email" type="email" autocomplete="email" maxlength="254" required placeholder="you@company.com"/>
+      <button id="send">Email me a code →</button>
     </form>
-
-    <form id="step-code" novalidate hidden>
-      <label for="code">Code</label>
-      <input id="code" class="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" required/>
-      <div class="row">
-        <button id="verify" type="submit">Sign in</button>
-        <button id="back" type="button" class="quiet">Use another email</button>
-      </div>
+    <form id="step-code" hidden>
+      <label for="code">Sign-in code</label>
+      <input id="code" class="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" maxlength="10" placeholder="000000" required/>
+      <button id="verify">Sign in →</button>
+      <button id="back" type="button" class="quiet">Change email or request a new code</button>
     </form>
-
-    <p id="msg" class="msg" role="status" aria-live="polite"></p>
+    <p id="msg" class="err" role="status"></p>
   </section>
 </main>
-
-<footer class="wrap">Sign-in is available to invited accounts. <a href="/connect">Connect a developer tool →</a></footer>
-
-<script type="module">
-  const $ = (id) => document.getElementById(id)
-  const msg = (text, kind = "") => { $("msg").textContent = text; $("msg").className = "msg " + kind }
-  function signedIn(email) {
-    $("step-email").hidden = $("step-code").hidden = true
-    msg("Signed in as " + email, "ok")
-    if (window.parent !== window) window.parent.postMessage('shipyard:account', location.origin)
-  }
-  const CODE_RE = /^\d{6}$/
-  let email = ""
-
-  // Config comes from the server, so no keys or URLs are baked into the page.
-  let cfg
+<script>
+const el=id=>document.getElementById(id)
+const embedded=window.parent!==window
+function step(verify){
+  el('step-email').hidden=verify
+  el('step-code').hidden=!verify
+  el('signin-title').innerHTML=verify?'Check <em>your inbox.</em>':'Welcome <em>back.</em>'
+  el('hint').textContent=verify?'Enter the code sent to '+el('email').value.trim()+'.':'Sign in with the email address on your invitation.'
+  el('msg').textContent=el('code').value=''
+  el(verify?'code':'email').focus()
+}
+async function submit(event){
+  event.preventDefault()
+  const verify=event.target===el('step-code')
+  const button=el(verify?'verify':'send')
+  if(button.disabled)return
+  button.disabled=el('back').disabled=el('email').disabled=true
+  const title=button.textContent
+  button.textContent=verify?'Signing in…':'Sending…'
+  el('msg').textContent=''
   try {
-    cfg = await fetch("/api/auth/config", { cache: "no-store" }).then((r) => r.json())
-  } catch {
-    cfg = { configured: false }
-  }
-  if (!cfg.configured) {
-    $("notice").hidden = false
-    $("send").disabled = true
-  }
-
-  let sb
-  if (cfg.configured) {
-    try {
-      const { createClient } = await import("https://esm.sh/@supabase/supabase-js@2")
-      sb = createClient(cfg.url, cfg.anonKey, { auth: { detectSessionInUrl: false } })
-    } catch {
-      $("send").disabled = true
-      msg("Could not load sign-in. Check your connection and try again.", "err")
-    }
-  }
-
-  // Already signed in and on the list: go straight in.
-  if (sb) {
-    const { data } = await sb.auth.getSession()
-    if (data.session) {
-      const check = await fetch("/api/auth/allowed", { method: "POST", headers: { authorization: "Bearer " + data.session.access_token } })
-      if (check.ok) signedIn((await check.json()).email)
-      else await sb.auth.signOut()
-    }
-  }
-
-  $("step-email").addEventListener("submit", async (e) => {
-    e.preventDefault()
-    if (!sb) return
-    email = $("email").value.trim().toLowerCase()
-    if (!email.includes("@")) return msg("Enter a valid email address.", "err")
-    $("send").disabled = true
-    msg("Sending code…")
-    // shouldCreateUser:false — only accounts that already exist can receive a code.
-    const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: false } })
-    $("send").disabled = false
-    if (error) return msg("Could not send a code to that address. Check it is on the access list.", "err")
-    $("step-email").hidden = true
-    $("step-code").hidden = false
-    $("code").focus()
-    msg("Code sent. It expires shortly.", "ok")
-  })
-
-  $("step-code").addEventListener("submit", async (e) => {
-    e.preventDefault()
-    if (!sb) return
-    const token = $("code").value.trim()
-    if (!CODE_RE.test(token)) return msg("Enter the six-digit code.", "err")
-    $("verify").disabled = true
-    msg("Checking…")
-    const { data, error } = await sb.auth.verifyOtp({ email, token, type: "email" })
-    if (error || !data.session) {
-      $("verify").disabled = false
-      return msg("That code did not work. Try again or request a new one.", "err")
-    }
-    // The server decides access: the session must belong to an address on the allowlist.
-    const check = await fetch("/api/auth/allowed", { method: "POST", headers: { authorization: "Bearer " + data.session.access_token } })
-    if (!check.ok) {
-      await sb.auth.signOut()
-      $("verify").disabled = false
-      return msg("This account is not on the access list.", "err")
-    }
-    signedIn((await check.json()).email)
-  })
-
-  $("back").addEventListener("click", () => {
-    $("step-code").hidden = true
-    $("step-email").hidden = false
-    $("code").value = ""
-    msg("")
-  })
+    const res=await fetch(verify?'/api/auth/verify':'/api/auth/code',{
+      method:'POST',headers:{'content-type':'application/json','X-Shipyard-Site':'1'},
+      body:JSON.stringify({email:el('email').value.trim(),code:el('code').value})
+    })
+    if(!res.ok){el('msg').textContent=(await res.json()).error||'Try again.';return}
+    if(!verify)return step(true)
+    if(embedded)parent.postMessage('shipyard:account',location.origin)
+    else location.replace('/dashboard/')
+  } catch {el('msg').textContent='Check your connection and try again.'}
+  finally {button.disabled=el('back').disabled=el('email').disabled=false;button.textContent=title}
+}
+el('step-email').onsubmit=el('step-code').onsubmit=submit
+el('back').onclick=()=>step(false)
+document.addEventListener('keydown',e=>{if(embedded&&e.key==='Escape')parent.postMessage('shipyard:close',location.origin)})
+if(embedded)el('email').focus()
 </script>
-</body>
-</html>
+</body></html>

@@ -195,3 +195,11 @@ footer{margin-top:42px;color:var(--muted);padding:24px 0;border-top:1px solid va
  .setup pre,.guide pre,.guide .tool pre{white-space:pre;overflow-x:auto;word-break:normal;overflow-wrap:normal}
  .guide .languages button{padding:9px}
 }
+.signin .pill{margin-bottom:16px}
+.signin #hint{font-size:15px;color:var(--muted);margin:0 0 20px}
+.signin #msg{font-size:14px;margin:4px 0}
+.embedded .card{padding:0 28px 20px}
+.embedded .card h1{margin-bottom:12px}
+.signin .quiet{padding:10px 4px;font-size:13px}
+.signin .quiet:hover{background:var(--panel2)}
+@media(max-width:420px){.embedded .card{padding-inline:18px}.embedded .card h1{font-size:32px}}

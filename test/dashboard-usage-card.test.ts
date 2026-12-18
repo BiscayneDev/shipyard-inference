@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 // C.2 — the /dashboard server template must render per-surface usage with
-// direction deltas from GET /api/me/usage ("agent $148 · ↑61%"). Rows are
+// direction deltas from GET /api/account/me/usage ("agent $148 · ↑61%"). Rows are
 // built at request time (never a page const) by the usageRows builder the
 // page ships; this test imports the combined app and drives it in-process.
 process.env.SHIPYARD_API_KEYS = 'sk-dash-card-test'
@@ -27,7 +27,7 @@ test('/dashboard and /dashboard/ serve the usage card markup built per request',
   for (const path of ['/dashboard', '/dashboard/']) {
     const html = await dashboardHtml(path)
     assert.ok(html.includes('id="usage"'), 'usage rows container present')
-    assert.ok(html.includes('/api/me/usage'), 'card fetches the usage rollup endpoint')
+    assert.ok(html.includes("request('me/usage?window='"), 'card fetches the usage rollup endpoint')
     assert.ok(html.includes('usage-window'), 'window label element present')
     assert.ok(html.includes('function usageRows'), 'row builder shipped with the page')
   }
@@ -45,6 +45,7 @@ test('usageRows: direction arrows, window deltas, and zero-request rows hidden',
     { surface: 'idle', requests: 0, inputTokens: 0, outputTokens: 0, spentUsd: 0, deltaPct: null, direction: null },
   ]) as string
 
+  assert.ok(rows.includes('max="151.97" value="148"'), 'chart shows share of spend based on nonempty rows')
   assert.ok(rows.includes('agent'), 'top surface present')
   assert.ok(rows.includes('$148.00'), 'spent rendered from spentUsd')
   assert.ok(rows.includes('↑61%'), 'up direction arrow with delta')
