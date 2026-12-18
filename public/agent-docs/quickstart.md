@@ -27,7 +27,7 @@ Python is the same two arguments: `OpenAI(base_url='https://shipyard-inference.v
 export BASE=https://shipyard-inference.vercel.app/v1
 export KEY='<your existing key>'
 curl -fsS $BASE/chat/completions \
-  -H "authorization: Bearer ***" -H 'content-type: application/json' \
+  -H "authorization: Bearer $KEY" -H 'content-type: application/json' \
   -d '{"model":"auto","messages":[{"role":"user","content":"hi"}]}'
 ```
 

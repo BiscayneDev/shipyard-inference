@@ -134,7 +134,9 @@ const HTML_DOCS = [
   ['/docs', 'pages/docs.html'],
   ['/docs/quickstart', 'pages/quickstart.html'],
 ]
-const agentDocs = {}
+const agentDocs = {
+  '/inference.css': { contentType: 'text/css; charset=utf-8', body: await readFile(join(ROOT, 'public', 'inference.css'), 'utf8') },
+}
 for (const [route, file, contentType] of TEXT_DOCS) {
   agentDocs[route] = { contentType, body: await readFile(join(AGENT_SRC, file), 'utf8') }
 }

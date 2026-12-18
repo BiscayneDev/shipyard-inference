@@ -532,70 +532,32 @@ function keepAlive(p: Promise<unknown>): void {
 }
 
 // ---------------------------------------------------------------------------
-// Shared terminal-vibe design system — one source of truth for every page's
-// chrome. Pages embed ${TERMINAL_FONTS} + <style>${TERMINAL_CSS}</style> and
-// ${navHtml('<id>')} for the consistent top nav.
-// ---------------------------------------------------------------------------
-const TERMINAL_FONTS = `<link rel="icon" type="image/svg+xml" href="/favicon.svg"/><link rel="preconnect" href="https://fonts.googleapis.com"/><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/><link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;1,400;1,600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>`
-
-const TERMINAL_CSS = `
-:root{--bg:#050a18;--bg2:#0a1226;--panel:#0a1226;--panel2:#0f1a30;--line:#16223a;--line2:#22345a;--fg:#e8eef6;--muted:#8fa3bd;--dim:#8499b5;--term:#6b9ce0;--term2:#8fb3e0;--amber:#d8c9a8;--green:#86d6a8;--serif:"Playfair Display",Georgia,serif;--mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;--sans:"Inter",ui-sans-serif,-apple-system,"Segoe UI",Roboto,sans-serif}
-*{box-sizing:border-box}html{scroll-behavior:smooth}
-body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.65 var(--sans);-webkit-font-smoothing:antialiased;overflow-x:hidden}
-body::after{content:"";position:fixed;inset:-50%;z-index:40;pointer-events:none;opacity:.18;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.05'/%3E%3C/svg%3E");mix-blend-mode:overlay}
-.wrap{max-width:880px;margin:0 auto;padding:0 26px 70px;position:relative;z-index:1}
-a{color:var(--term);text-decoration:none}a:hover{color:var(--fg)}
-.mono{font-family:var(--mono)}.muted{color:var(--muted)}.green{color:var(--green)}.hidden{display:none}
-.kicker{font-family:var(--mono);font-size:11.5px;letter-spacing:.18em;text-transform:uppercase;color:var(--dim)}
-.tnav{display:flex;align-items:center;justify-content:space-between;padding:18px 0;border-bottom:1px solid var(--line);margin-bottom:36px}
-.tnav .brand{font-family:var(--mono);font-weight:500;font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:#cdd9e8;display:inline-flex;align-items:center;min-height:44px}
-.tnav .brand .sig{color:var(--term)}.tnav .brand .dim{color:var(--dim)}
-.tnav .lnk{display:flex;gap:15px;align-items:center;flex-wrap:wrap}
-.tnav .lnk a{font-family:var(--mono);font-size:11.5px;letter-spacing:.05em;color:var(--muted);display:inline-flex;align-items:center;min-height:44px}
-.tnav .lnk a:hover{color:#fff}.tnav .lnk a.active{color:var(--term);border-bottom:1px solid var(--term)}
-@media(max-width:640px){.tnav{flex-direction:column;gap:8px;align-items:flex-start}.tnav .lnk{flex-wrap:wrap;gap:14px}}
-h1{font-family:var(--serif);font-size:clamp(34px,5vw,50px);line-height:1.08;margin:0 0 14px;letter-spacing:-.015em;font-weight:600}
-h1 .grad{color:var(--term);font-style:italic;font-weight:400}
-h2{font-family:var(--serif);font-size:clamp(24px,3.4vw,32px);letter-spacing:-.01em;margin:0 0 8px;font-weight:600}
-h2 em{font-style:italic;font-weight:400;color:var(--term)}
-.sub{font-size:16.5px;color:var(--muted);margin:0 0 28px;line-height:1.65;max-width:640px}
-.sub em,.sub strong{color:var(--fg);font-style:normal;font-weight:500}
-.lede{color:var(--muted);margin:6px 0 0;max-width:640px}
-.seclabel{display:flex;align-items:center;gap:12px;margin:30px 0 16px}.seclabel::after{content:"";flex:1;height:1px;background:var(--line)}
-.pill{display:inline-flex;align-items:center;gap:9px;font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#a9c4e4;border:1px solid var(--line2);background:rgba(15,26,48,.6);border-radius:999px;padding:6px 14px;margin-bottom:20px}
-.pill .blip{width:7px;height:7px;border-radius:50%;background:var(--term);box-shadow:0 0 9px var(--term);animation:pulse 2.4s infinite}
-@keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
-.card,.panel{background:#091224;border:1px solid var(--line);border-radius:14px;padding:20px 22px;margin:14px 0}
-.panel .num{font-family:var(--mono);font-size:10.5px;letter-spacing:.24em;color:var(--term);margin-bottom:10px;text-transform:uppercase}
-.panel h3,.card strong{font-size:15.5px;font-weight:600}
-label{display:block;font-family:var(--mono);font-size:11px;color:var(--muted);margin:14px 0 6px;text-transform:uppercase;letter-spacing:.08em}
-input,textarea{width:100%;background:#040814;border:1px solid var(--line2);border-radius:10px;color:var(--fg);padding:11px 12px;font:14px var(--mono)}
-input:focus,textarea:focus{outline:none;border-color:var(--term)}
-.row{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}.row>div{flex:1;min-width:200px}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:560px){.grid{grid-template-columns:1fr}}
-button{appearance:none;border:1px solid transparent;border-radius:999px;font-family:var(--mono);font-weight:500;font-size:12.5px;letter-spacing:.08em;text-transform:uppercase;padding:14px 26px;cursor:pointer;transition:transform .2s ease,background .2s ease;margin-top:16px;background:#cfe0f2;color:#071222}
-button:hover{transform:translateY(-1px);background:#fff}button:disabled{opacity:.45;cursor:default;transform:none}
-a.btn{display:inline-flex;align-items:center;gap:8px;border-radius:999px;font-family:var(--mono);font-weight:500;font-size:12.5px;letter-spacing:.08em;text-transform:uppercase;padding:13px 22px;border:1px solid var(--line2);color:var(--fg);background:rgba(255,255,255,.02)}
-a.btn:hover{border-color:var(--term);color:var(--term)}
-a.btn.primary{background:#cfe0f2;color:#071222;border-color:transparent}
-pre{background:rgba(10,18,38,.65);border:1px solid var(--line);border-radius:12px;padding:16px;overflow:auto;font:13px/1.7 var(--mono);color:#d7e2f0;margin:8px 0 0;position:relative}
-code{font-family:var(--mono);color:var(--term2)}
-.copy{position:absolute;top:8px;right:8px;font-family:var(--mono);font-size:11px;color:var(--muted);background:rgba(15,26,48,.9);border:1px solid var(--line2);border-radius:7px;padding:6px 11px;min-height:34px;display:inline-flex;align-items:center;cursor:pointer;margin:0}.copy:hover{color:#fff;border-color:#fff}
-.note{font-size:13px;color:var(--muted);margin-top:10px}
-table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}th,td{text-align:left;padding:9px;border-bottom:1px solid var(--line)}th{color:var(--dim);font-weight:500;font-size:11px;text-transform:uppercase;letter-spacing:.08em;font-family:var(--mono)}td.mono{font-family:var(--mono)}
-@media(max-width:860px){table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:100%;white-space:nowrap}.copy{min-height:44px;padding:8px 13px}}
-.term{background:var(--panel);border:1px solid var(--line2);border-radius:12px;overflow:hidden;margin-top:14px}
-.term-bar{display:flex;align-items:center;gap:7px;padding:10px 14px;background:var(--panel2);border-bottom:1px solid var(--line)}
-.term-bar .d{width:11px;height:11px;border-radius:50%}.d.r{background:#ff5f57}.d.y{background:#febc2e}.d.g{background:#28c840}
-.term-bar .ttl{margin-left:8px;font-family:var(--mono);font-size:12px;color:var(--dim)}
-.pr{color:var(--term2)}.ok{color:var(--term)}.am{color:var(--amber)}.mut{color:var(--dim)}.wh{color:var(--fg)}
-footer{color:var(--muted);font-size:13px;padding:34px 0 0;border-top:1px solid var(--line);margin-top:30px;line-height:1.7}
-`
-
+// Shared public navigation. The product pages and HTML guides use the same links.
+const SITE_HEAD = `<link rel="icon" href="/favicon.svg"/>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap" rel="stylesheet"/>
+<link href="/inference.css" rel="stylesheet"/>`
 const navHtml = (active: string): string => {
-  const link = (href: string, id: string, label: string): string =>
-    `<a href="${href}"${id === active ? ' class="active"' : ''}>${label}</a>`
-  return `<header class="tnav"><a class="brand" href="/">shipyard <span class="dim">·</span> inference</a><div class="lnk">${link('/keys', 'keys', 'keys')}${link('/connect', 'connect', 'connect')}${link('/playground', 'playground', 'playground')}${link('/pricing', 'pricing', 'pricing')}${link('/me', 'me', 'usage')}${link('/integrations', 'integrations', 'integrations')}${link('/manifesto', 'manifesto', 'manifesto')}${link('/dashboard/', 'dashboard', 'dashboard')}${link('/docs', 'docs', 'docs')}${link('/agents.md', 'agents', 'agents.md')}</div></header>`
+  const link = (href: string, label: string): string =>
+    `<a href="${href}"${href === active ? ' aria-current="page"' : ''}>${label}</a>`
+  return `<header class="site">
+  <a class="brand" href="/">
+    <svg width="35" height="35" viewBox="0 0 40 40" aria-hidden="true" fill="currentColor">
+      <path d="M2 34 34 2v32zm11-5h16V13z" fill-rule="evenodd"/><circle cx="11" cy="11" r="5" fill="#ed510f"/>
+    </svg>Shipyard Inference
+  </a>
+  <nav aria-label="Main">
+    ${link('/pricing','Pricing')}${link('/playground','Playground')}${link('/integrations','Integrations')}${link('/docs','Docs')}
+    <details><summary>More</summary><div>
+      ${link('/keys','API keys')}${link('/dashboard/','Dashboard')}${link('/me','Usage')}${link('/login','Sign in')}
+      ${link('/docs/quickstart','Quickstart')}${link('/compare','Compare')}${link('/manifesto','Manifesto')}
+    </div></details>
+  </nav>
+  <a class="btn" href="/connect">Connect ↗</a>
+</header>`
+}
+
+function sitePage(html: string, path: string): string {
+  return html.replace('<!--site-nav-->', navHtml(path))
 }
 
 // ---------------------------------------------------------------------------
@@ -605,31 +567,31 @@ const navHtml = (active: string): string => {
 const KEYS_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>API keys · Shipyard Inference</title>
-${TERMINAL_FONTS}
-<style>${TERMINAL_CSS}
+${SITE_HEAD}
+<style>
 .wrap{max-width:820px}
 .k{font-family:var(--mono);font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:18px 0 4px}
 .key{color:var(--green);word-break:break-all}
-.card.hero{border-color:#22345a;background:rgba(15,26,48,.6)}
-.once{border-color:#2d5a45;background:rgba(20,48,36,.35)}
+.card.hero{background:var(--panel2)}
+.once{border-color:#2d5a45;background:#e8f2e9}
 .tag{display:inline-block;font-family:var(--mono);font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;border:1px solid var(--line2);border-radius:999px;padding:2px 9px;color:var(--muted)}
 .tag.on{color:var(--green);border-color:#2d5a45}.tag.off{color:var(--dim)}.tag.you{color:var(--term2);border-color:#2a4470}
 td .act{appearance:none;background:none;border:1px solid var(--line2);color:var(--muted);border-radius:999px;font:500 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;padding:5px 11px;margin:0 0 0 6px;cursor:pointer}
-td .act:hover{color:#fff;border-color:#fff;transform:none;background:none}
-td .act.danger:hover{color:#ff8f8f;border-color:#ff8f8f}
-.err{color:#ff9a9a;font-size:13px;margin-top:10px;min-height:1em}
+td .act:hover{color:var(--fg);border-color:var(--fg);transform:none;background:none}
+td .act.danger:hover{color:#a32820;border-color:#a32820}
+.err{color:#a32820;font-size:13px;margin-top:10px;min-height:1em}
 .bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
 .bar button{margin-top:0}
 .linkbtn{appearance:none;background:none;border:none;color:var(--muted);font:12px var(--mono);padding:0;margin:0;cursor:pointer;text-decoration:underline}
-.linkbtn:hover{color:#fff;background:none;transform:none}
+.linkbtn:hover{color:var(--fg);background:none;transform:none}
 ${SELF_SERVE_CSS}
-</style></head><body><div class="wrap">
-${navHtml('keys')}
-<span class="pill ss"><span class="blip"></span> developers · self-serve</span>
-<span class="pill cl"><span class="blip"></span> developers · opening soon</span>
-<h1>Shipyard API keys</h1>
-<p class="sub ss">Create a key in one click, then add, rename, or revoke keys whenever you need to. Works with any OpenAI or Anthropic SDK. No signup. Each new key starts with a $5/day spend limit.</p>
-<p class="sub cl">Self-serve keys aren't open yet. We're opening Shipyard to developers soon.</p>
+</style></head><body>
+${navHtml('/keys')}<div class="wrap">
+<span class="pill ss">Developer access</span>
+<span class="pill cl">Developer access</span>
+<h1>Manage <em>API keys.</em></h1>
+<p class="sub ss">Give each app or agent its own key. You can name it, track its usage and revoke access independently. New keys start with a $5 daily limit.</p>
+<p class="sub cl">Self-serve key creation is paused. <a href="/connect">Connect a wallet</a> to get a key or manage an existing key below.</p>
 
 <div id="start" class="card hero">
   <div class="ss">
@@ -639,7 +601,7 @@ ${navHtml('keys')}
     <div style="flex:0"><button id="create0">Create key</button></div>
   </div>
   </div>
-  <div class="cl"><strong>Not open yet</strong><div class="note">New keys are paused while we finish the developer launch. Check back soon.</div></div>
+  <div class="cl"><strong>Existing keys</strong></div>
   <div class="err" id="err0"></div>
   <div class="note">Already have a key? <button class="linkbtn" id="showpaste">Manage your keys</button></div>
   <div id="paste" class="hidden">
@@ -653,9 +615,9 @@ ${navHtml('keys')}
 
 <div id="fresh" class="card once hidden">
   <strong>Your new key</strong> <span class="muted">— copy it now, it won't be shown again</span>
-  <pre><span class="copy" data-copy="#freshkey">copy</span><span id="freshkey" class="key"></span></pre>
+  <pre><button type="button" class="copy" data-copy="#freshkey">Copy</button><span id="freshkey" class="key"></span></pre>
   <div class="k">Use it</div>
-  <pre><span class="copy" data-copy="#snippet">copy</span><span id="snippet"></span></pre>
+  <pre><button type="button" class="copy" data-copy="#snippet">Copy</button><span id="snippet"></span></pre>
 </div>
 
 <div id="manage" class="card hidden">
@@ -741,31 +703,31 @@ if(session) load();
 const CONNECT_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>Connect your IDE · Shipyard Inference</title>
-${TERMINAL_FONTS}
-<style>${TERMINAL_CSS}
+${SITE_HEAD}
+<style>
 .wrap{max-width:860px}
 .k{font-family:var(--mono);font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:18px 0 4px}
 .key{color:var(--green);word-break:break-all}
-.card.hero{border-color:#22345a;background:rgba(15,26,48,.6)}
+.card.hero{background:var(--panel2)}
 .divider{text-align:center;margin:20px 0 6px;font-family:var(--mono);font-size:12px;color:var(--dim);letter-spacing:.03em}
 .wallet{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
 .wtl{display:flex;gap:16px;align-items:flex-start}
-.wtl-ic{width:44px;height:44px;flex:0 0 44px;border:1px solid var(--line2);border-radius:12px;display:flex;align-items:center;justify-content:center;color:var(--term2);font:500 12px var(--mono);letter-spacing:.08em;background:#070f20}
+.wtl-ic{width:44px;height:44px;flex:0 0 44px;border:1px solid var(--line2);border-radius:12px;display:flex;align-items:center;justify-content:center;color:var(--term2);font:500 12px var(--mono);letter-spacing:.08em;background:var(--panel)}
 .wtl-tx strong{font-size:16px}
 .wtl-tx .muted{margin-top:4px;font-size:13.5px;line-height:1.5}
-.wcnt{appearance:none;border:none;background:#cfe0f2;color:#071222;border-radius:999px;font:600 12.5px var(--mono);letter-spacing:.1em;text-transform:uppercase;padding:14px 26px;cursor:pointer}
-.wcnt:hover{background:#fff;transform:translateY(-1px)}
+
+
 .wcnt:disabled{opacity:.5;cursor:default;transform:none}
-.e{color:#ff9a9a;font-size:13px;margin-top:10px;min-height:1em}
+.e{color:#a32820;font-size:13px;margin-top:10px;min-height:1em}
 .hidden{display:none}
 ${SELF_SERVE_CSS}
-</style></head><body><div class="wrap">
+</style></head><body>
 <script src="/connect-pay-bundle.js"></script>
 <script src="/upto-bundle.js"></script>
-${navHtml('connect')}
-<span class="pill"><span class="blip"></span> claude code · cursor · codex · any agent</span>
-<h1>Connect Shipyard to your IDE</h1>
-<p class="sub">Cost-aware routing across providers — route through Shipyard and pay per call in USDC from <strong>a wallet you already have</strong>. No subscription, no signup, no balance to load — open a payment channel once and your agent draws down per request.</p>
+${navHtml('/connect')}<div class="wrap">
+<span class="pill">Developer setup</span>
+<h1>Connect <em>your tools.</em></h1>
+<p class="sub">Get a Shipyard key for your editor, app or agent. Already have one? <a href="/integrations">Browse integrations →</a></p>
 
 <!-- Door 1 (leads): one clean wallet-connect button — the whole login. -->
 <div class="card hero">
@@ -784,7 +746,7 @@ ${navHtml('connect')}
   <div class="note">Need USDC? Buy it at <a href="https://buy.moonpay.com" target="_blank" rel="noopener">https://buy.moonpay.com</a> (third-party fiat on-ramp — KYC, fees, and regional availability are MoonPay's; Shipyard does not operate or endorse it).</div>
 </div>
 
-<div class="divider ss">— or, the one-command / no-wallet path —</div>
+<div class="divider ss">Or use the command line</div>
 
 <!-- Door 2 (floor): one-command BYO; hidden when self-serve is closed. -->
 <div class="card hero cl">
@@ -792,16 +754,16 @@ ${navHtml('connect')}
   <div class="note">Wallet-funded keys above are live now. Already have a key? Manage it on the <a href="/keys">keys page</a>.</div>
 </div>
 <div class="card hero ss">
-  <strong>Fastest — one command</strong> <span class="muted">— adds the status line, keeps your model</span>
-  <pre><span class="copy" data-copy="#oneliner">copy</span><span id="oneliner" class="key"></span></pre>
+  <strong>Set up the CLI</strong> <span class="muted">· keeps your current model</span>
+  <pre><button type="button" class="copy" data-copy="#oneliner">Copy</button><span id="oneliner" class="key"></span></pre>
   <div class="note">Issues a key and adds a live-earnings status line — <strong>your model and inference are untouched</strong>. Then run <code>claude</code>. Add <code>--route</code> to route through Shipyard for savings.</div>
 </div>
 
 <div id="out" class="hidden">
   <div class="k">✓ Step 1 — your API key <span class="muted">(shown once)</span></div>
-  <pre><span class="copy" data-copy="#keyval">copy</span><span id="keyval" class="key"></span></pre>
+  <pre><button type="button" class="copy" data-copy="#keyval">Copy</button><span id="keyval" class="key"></span></pre>
   <div class="k">Base URL</div>
-  <pre><span class="copy" data-copy="#baseurl">copy</span><span id="baseurl"></span></pre>
+  <pre><button type="button" class="copy" data-copy="#baseurl">Copy</button><span id="baseurl"></span></pre>
 
   <div class="card" id="fundcard">
     <div class="wtl">
@@ -826,7 +788,7 @@ ${navHtml('connect')}
         <span class="mono" id="chanId"></span>
       </div>
       <div style="margin-top:8px">
-        <button class="wcnt" id="closeBtn" type="button" style="background:transparent;color:#ff9a9a;border:1px solid var(--line2)">Close &amp; settle on-chain</button>
+        <button class="wcnt" id="closeBtn" type="button" style="background:transparent;color:#a32820;border:1px solid var(--line2)">Close &amp; settle on-chain</button>
         <span class="note" id="closestate" style="margin:0"></span>
       </div>
     </div>
@@ -850,19 +812,19 @@ ${navHtml('connect')}
 
   <div class="card">
     <strong>Wire it into your IDE</strong> <span class="muted">— optional · routes your model through Shipyard</span>
-    <pre><span class="copy" data-copy="#claude">copy</span><span id="claude"></span></pre>
+    <pre><button type="button" class="copy" data-copy="#claude">Copy</button><span id="claude"></span></pre>
   </div>
   <div class="card">
     <strong>Cursor</strong> <span class="muted">— Settings → Models → OpenAI API Key: “Override base URL”</span>
-    <pre><span class="copy" data-copy="#cursor">copy</span><span id="cursor"></span></pre>
+    <pre><button type="button" class="copy" data-copy="#cursor">Copy</button><span id="cursor"></span></pre>
   </div>
   <div class="card">
     <strong>Continue.dev</strong> <span class="muted">— ~/.continue/config.json</span>
-    <pre><span class="copy" data-copy="#cont">copy</span><span id="cont"></span></pre>
+    <pre><button type="button" class="copy" data-copy="#cont">Copy</button><span id="cont"></span></pre>
   </div>
   <div class="card">
     <strong>Any OpenAI SDK / env</strong>
-    <pre><span class="copy" data-copy="#env">copy</span><span id="env"></span></pre>
+    <pre><button type="button" class="copy" data-copy="#env">Copy</button><span id="env"></span></pre>
   </div>
   <p class="note">Track your savings + kickbacks on the <a href="/me" id="meline">earnings page</a>.</p>
 </div>
@@ -1042,11 +1004,23 @@ document.addEventListener('click',e=>{const b=e.target.closest('.copy');if(!b)re
 
 // "Your earnings" — a single-developer view of routing savings (live) +
 // idle-attention kickbacks, styled like the operator console. Key-authed.
+function keyForm(action: string): string {
+  return `<form class="card access" id="access">
+  <label for="key">Shipyard API key</label>
+  <div class="loadrow">
+    <input id="key" type="password" autocomplete="off" required placeholder="sk-shipyard-…"/>
+    <button id="load" type="submit">${action}</button>
+  </div>
+  <p class="note">Need a key? <a href="/keys">Manage API keys →</a></p>
+  <div id="load-error" class="err" role="status"></div>
+</form>`
+}
+
 const ME_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>Usage &amp; ledger · Shipyard Inference</title>
-${TERMINAL_FONTS}
-<style>${TERMINAL_CSS}
+${SITE_HEAD}
+<style>
 .k{font-family:var(--mono);font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin-bottom:8px}
 .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:8px}
 @media(max-width:680px){.kpis{grid-template-columns:repeat(2,1fr)}}
@@ -1054,15 +1028,12 @@ ${TERMINAL_FONTS}
 .v{font:600 25px/1 var(--mono);color:var(--fg)}.v.good{color:var(--green)}.v.accent{color:var(--term2)}
 .sub2{color:var(--dim);font-size:12px;margin-top:6px;font-family:var(--mono)}
 .loadrow{display:flex;gap:10px;flex-wrap:wrap;margin:18px 0}.loadrow input{flex:1;min-width:240px}.loadrow button{margin-top:0}
-</style></head><body><div class="wrap">
-${navHtml('me')}
-<span class="pill"><span class="blip"></span> live · per-key</span>
-<h1>Usage <em class="grad">&amp; ledger.</em></h1>
-<p class="sub">Every request through your key — what it cost, what it saved vs baseline, and where it settled. Pay per call in USDC; no subscription anywhere in the loop.</p>
-<div class="loadrow">
-  <input id="key" placeholder="sk-shipyard-… (your API key)"/>
-  <button id="load">Load</button>
-</div>
+</style></head><body>
+${navHtml('/me')}<div class="wrap">
+<span class="pill">API key activity</span>
+<h1>Usage <em>and earnings.</em></h1>
+<p class="sub">Check your request count, spending and routing savings. Review earnings and claim any available balance.</p>
+${keyForm('View usage')}
 <div id="out" class="hidden">
   <section class="kpis">
     <div class="card"><div class="k">Routing saved</div><div class="v good" id="saved">$0</div><div class="sub2"><span id="savedpct">0</span>% vs baseline</div></div>
@@ -1085,10 +1056,10 @@ const $=s=>document.querySelector(s);const f=(n)=>'$'+(Number(n)||0).toFixed(6);
 const url=new URL(location.href);if(url.searchParams.get('key'))$('#key').value=url.searchParams.get('key');
 async function load(){
   const key=$('#key').value.trim();if(!key)return;
-  $('#load').disabled=true;
+  $('#load').disabled=true;$('#load-error').textContent='';$('#out').classList.add('hidden');
   try{
     const r=await fetch('/api/me',{headers:{authorization:'Bearer '+key}});
-    if(!r.ok){alert('Could not load — is the key valid?');return}
+    if(!r.ok){$('#load-error').textContent='Could not load your account. Check your API key and try again.';return}
     const d=await r.json();
     $('#saved').textContent=f(d.savedUsd);$('#savedpct').textContent=d.savedPct;
     $('#spent').textContent=f(d.spentUsd);
@@ -1100,7 +1071,7 @@ async function load(){
     $('#claim').disabled=!(d.kickbacksUsd>0 && d.account.wallet);
     if(d.kickbacksUsd>0 && !d.account.wallet)$('#claimmsg').textContent='set a payout wallet: reconnect with --wallet <addr>';
     $('#out').classList.remove('hidden');
-  }finally{$('#load').disabled=false}
+  }catch{$('#load-error').textContent='Unable to load your account. Try again shortly.'}finally{$('#load').disabled=false}
 }
 async function claim(){
   const key=$('#key').value.trim();if(!key)return;
@@ -1113,7 +1084,7 @@ async function claim(){
   }catch(e){$('#claimmsg').textContent='✗ '+e.message;$('#claim').disabled=false;}
 }
 $('#claim').addEventListener('click',claim);
-$('#load').addEventListener('click',load);
+$('#access').addEventListener('submit',event=>{event.preventDefault();load()});
 if($('#key').value)load();
 </script></div></body></html>`
 
@@ -1128,9 +1099,9 @@ function dashboardHtml(): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>Dashboard · Shipyard Inference</title>
-${TERMINAL_FONTS}
-<style>${TERMINAL_CSS}
-.wrap{max-width:900px}
+${SITE_HEAD}
+<style>
+.wrap{max-width:1020px}
 .k{font-family:var(--mono);font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin-bottom:8px}
 .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:8px}
 @media(max-width:680px){.kpis{grid-template-columns:repeat(2,1fr)}}
@@ -1142,15 +1113,12 @@ ${TERMINAL_FONTS}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:680px){.grid2{grid-template-columns:1fr}}
 .surface{font-family:var(--mono);font-size:12.5px;padding:5px 0;border-bottom:1px dashed var(--line2)}
 .surface:last-child{border-bottom:none}
-</style></head><body><div class="wrap">
-${navHtml('dashboard')}
-<span class="pill"><span class="blip"></span> live · per-key</span>
-<h1>Your <em class="grad">Shipyard</em> dashboard.</h1>
-<p class="sub">Every request through your key — what it cost, what it saved vs baseline, and your live balance. Pay per call in USDC; no subscription anywhere in the loop.</p>
-<div class="loadrow">
-  <input id="key" placeholder="sk-shipyard-… (your API key)"/>
-  <button id="load">Load dashboard</button>
-</div>
+</style></head><body>
+${navHtml('/dashboard/')}<div class="wrap">
+<span class="pill">API key activity</span>
+<h1>Your <em>dashboard.</em></h1>
+<p class="sub">Check your balance, follow spending and see how much automatic routing saved against the baseline.</p>
+${keyForm('Load dashboard')}
 <div id="out" class="hidden">
   <section class="kpis">
     <div class="card"><div class="k">Routing saved</div><div class="v good" id="saved">$0</div><div class="sub2"><span id="savedpct">0</span>% vs baseline</div></div>
@@ -1202,10 +1170,10 @@ function usageRows(surfaces){
 }
 async function load(){
   const key=$('#key').value.trim();if(!key)return;
-  $('#load').disabled=true;
+  $('#load').disabled=true;$('#load-error').textContent='';$('#out').classList.add('hidden');
   try{
     const r=await fetch('/api/me',{headers:{authorization:'Bearer '+key}});
-    if(!r.ok){alert('Could not load — is the key valid?');return}
+    if(!r.ok){$('#load-error').textContent='Could not load your account. Check your API key and try again.';return}
     const d=await r.json();
     $('#saved').textContent=f(d.savedUsd);$('#savedpct').textContent=d.savedPct;
     $('#spent').textContent=f(d.spentUsd);
@@ -1231,9 +1199,9 @@ async function load(){
         .map((m)=>'<div class="muted">'+m.slug+' · <span class="tier">'+(m.inputPerMTok>0?'$'+Number(m.inputPerMTok).toFixed(3)+'/1M in':'$0 local')+'</span></div>').join('');
       $('#models').innerHTML=rows||'No cached catalog';
     }catch(e){$('#models').textContent='catalog unavailable';}
-  }finally{$('#load').disabled=false}
+  }catch{$('#load-error').textContent='Unable to load your account. Try again shortly.'}finally{$('#load').disabled=false}
 }
-$('#load').addEventListener('click',load);
+$('#access').addEventListener('submit',event=>{event.preventDefault();load()});
 if($('#key').value)load();
 </script></div></body></html>`
 }
@@ -1259,26 +1227,25 @@ function playgroundHtml(models: Array<{ id: string; inp: number; out: number }>)
   const modelChecks = models
     .map(
       (m) =>
-        `<label class="mopt"><input type="checkbox" value="${m.id}"/> <b>${m.id}</b> <span class="muted">($${m.inp.toFixed(2)} in / $${m.out.toFixed(2)} out per 1M)</span></label>`,
+        `<label class="mopt"><input type="checkbox" value="${m.id}"/> <b>${m.id}</b> <span class="muted">($${m.inp.toFixed(2)} in / $${m.out.toFixed(2)} out)</span></label>`,
     )
     .join('\n')
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>Playground · Shipyard Inference</title>
-${TERMINAL_FONTS}
-<style>${TERMINAL_CSS}
-.wrap{max-width:900px}
-.mopts{display:flex;gap:14px;flex-wrap:wrap;margin:14px 0}
-.mopt{display:flex;gap:7px;align-items:center;border:1px solid var(--line2);border-radius:10px;padding:8px 12px;cursor:pointer;font-size:13px}
-.mopt input{margin:0}
-.pgcard{border:1px solid var(--line2);border-radius:12px;padding:14px 16px;margin:12px 0}
+${SITE_HEAD}
+<style>
+.wrap{max-width:1020px}
 .pgcard .num{font-family:var(--mono);font-size:14px}
 .pgcard .stat{font-family:var(--mono);font-size:12.5px;color:var(--term2);margin:6px 0}
-.pgcard .out{white-space:pre-wrap;font:13px/1.7 var(--mono);color:#d7e2f0;background:rgba(10,18,38,.65);border:1px solid var(--line);border-radius:10px;padding:12px;overflow:auto;margin:8px 0 0}
+.pgcard .out{white-space:pre-wrap;font:13px/1.7 var(--mono);color:#d7e2f0;background:var(--fg);border:1px solid var(--line);border-radius:10px;padding:12px;overflow:auto;margin:8px 0 0}
 #warn{font-family:var(--mono);font-size:12px;color:var(--amber);min-height:16px}
-</style></head><body><div class="wrap">
-${navHtml('playground')}
-<details id="route-preview" class="pgcard">
+</style></head><body>
+${navHtml('/playground')}<div class="wrap">
+<span class="pill">Playground</span>
+<h1>Try a prompt. <em>Compare models.</em></h1>
+<p class="sub">Preview the router’s pick for free or run the same prompt on up to three models to compare answers, speed and cost.</p>
+<details id="route-preview" class="pgcard" open>
   <summary>Preview automatic routing · Free</summary>
   <p class="note">See which model Shipyard would choose before you run a completion. Use a non-sensitive example. No key or wallet needed.</p>
   <form id="preview-form">
@@ -1288,20 +1255,19 @@ ${navHtml('playground')}
     <p role="status" class="note"></p>
   </form>
 </details>
-<span class="pill"><span class="blip"></span> one prompt · up to three models · real billed calls</span>
-<h1>Run it once. <em>Compare three ways.</em></h1>
-<p class="sub">The same prompt goes to every model you pick — each through the real gateway on the explicit-model path, each a live, metered, per-call settle in USDC. Cards show time-to-first-token, tokens, and actual billed cost from the x_shipyard receipt.</p>
-<div class="mopts">
+<h2>Compare <em>live responses.</em></h2>
+<p class="sub">Each selected model makes one billed request. Rates below are in dollars per million tokens.</p>
+<div class="mopts" role="group" aria-label="Select up to three models">
 ${modelChecks}
 </div>
-<div id="warn"></div>
-<textarea id="prompt" rows="4" placeholder="Ask once — e.g. “Explain x402 payment channels in two sentences.”"></textarea>
+<div id="warn" role="status"></div>
+<textarea aria-label="Prompt for selected models" id="prompt" rows="4" placeholder="Ask once — e.g. “Explain x402 payment channels in two sentences.”"></textarea>
 <div class="loadrow">
-  <input id="key" placeholder="sk-shipyard-… (your API key — blank tries the x402 pay-per-call path)"/>
-  <button id="run">Run on selected models</button>
+  <input id="key" type="password" autocomplete="off" aria-label="Shipyard API key" placeholder="Shipyard API key"/>
+  <button id="run" disabled>Run selected models</button>
 </div>
-<div id="results"></div>
-<p class="note">Out of balance? A 402 in a card means the channel is empty — <a href="/connect">top up through the in-browser payment channel flow →</a>, then re-run.</p>
+<div id="results" aria-live="polite"></div>
+<p class="note">A 402 response means payment is required. <a href="/connect">Check payment options →</a></p>
 <script type="module">
 import { MAX_PLAYGROUND_MODELS, pickModels, runModelStream } from '/playground-core.js';
 const $=s=>document.querySelector(s);
@@ -1354,17 +1320,23 @@ preview.onsubmit=async event=>{
     if(activePreview===request)previewButton.disabled=false;
   }
 };
+const options=Array.from(document.querySelectorAll('.mopt input'));
+const available=options.map(b=>b.value);
 let picked=[];
 function syncSelection(){
-  const checked=Array.from(document.querySelectorAll('.mopt input')).filter(function(b){return b.checked});
-  const res=pickModels(checked.map(function(b){return b.value}));
-  checked.forEach(function(b){b.checked=res.models.indexOf(b.value)>=0});
+  const checked=options.filter(b=>b.checked).map(b=>b.value);
+  const res=pickModels([...picked.filter(id=>checked.includes(id)),...checked],available);
+  options.forEach(b=>{b.checked=res.models.includes(b.value)});
   $('#warn').textContent=res.rejected.length?('Max '+MAX_PLAYGROUND_MODELS+' models per run — not selected: '+res.rejected.join(', ')):'';
   $('#run').disabled=res.models.length===0;
+  $('#run').textContent=res.models.length ? 'Run '+res.models.length+' paid request'+(res.models.length===1?'':'s') : 'Select models to run';
   picked=res.models;
 }
 async function run(){
-  const prompt=$('#prompt').value.trim();if(!prompt||!picked.length)return;
+  const prompt=$('#prompt').value.trim();
+  if(!prompt){$('#prompt').focus();$('#warn').textContent='Enter a prompt before running.';return}
+  if(!picked.length)return;
+  $('#warn').textContent='';
   const headers={'content-type':'application/json'};
   const key=$('#key').value.trim();
   if(key)headers.authorization='Bearer '+key;
@@ -1382,7 +1354,7 @@ async function runModel(model,prompt,headers,el){
   // aborted/truncated stream never throws: the card keeps what arrived.
   const res=await runModelStream({model:model,prompt:prompt,headers:headers});
   if(res.status==='unpaid'){
-    el.querySelector('.stat').innerHTML='402 — channel balance empty. <a href="/connect">Open a payment channel in your browser →</a>';
+    el.querySelector('.stat').innerHTML='Payment required. <a href="/connect">Open a payment channel in your browser →</a>';
     return;
   }
   if(res.status==='http-error'){
@@ -1396,7 +1368,7 @@ async function runModel(model,prompt,headers,el){
   el.querySelector('.stat').textContent='ttft '+(card.ttftMs===null?'—':card.ttftMs+'ms')+' · '+(card.tokens===null?'—':card.tokens+' tok')+' · $'+(card.costUsd===null?'—':card.costUsd.toFixed(6));
 }
 $('#run').addEventListener('click',run);
-Array.from(document.querySelectorAll('.mopt input')).forEach(function(b){b.addEventListener('change',syncSelection)});
+options.forEach(b=>b.addEventListener('change',syncSelection));
 syncSelection();
 </script></div></body></html>`
 }
@@ -1408,21 +1380,21 @@ syncSelection();
 // auction immediately. Settlement is USDC on Solana (not "Stripe, coming soon").
 const ADVERTISE_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/><title>Advertise · Shipyard Tender</title>
-${TERMINAL_FONTS}
+${SITE_HEAD}
 <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.4/build/qrcode.min.js"></script>
-<style>${TERMINAL_CSS}
+<style>
 .wrap{max-width:780px}
 .paygrid{display:flex;gap:18px;flex-wrap:wrap;margin-top:12px}.fields{flex:1;min-width:240px}
 .qr{display:block;margin-top:12px;border-radius:10px;background:#e8edf3}
-.addr{font-family:var(--mono);font-size:12px;background:#040814;border:1px solid var(--line2);border-radius:8px;padding:8px 10px;word-break:break-all;margin-bottom:6px}
+.addr{font-family:var(--mono);font-size:12px;background:var(--panel2);border:1px solid var(--line2);border-radius:8px;padding:8px 10px;word-break:break-all;margin-bottom:6px}
 .prevcap{font-family:var(--mono);font-size:11px;color:var(--muted);margin:14px 0 6px;text-transform:uppercase;letter-spacing:.08em}
-.prev{background:#040814;border:1px solid var(--line2);border-radius:9px;padding:11px 13px;font:13px/1.7 var(--mono)}
+.prev{background:var(--panel2);border:1px solid var(--line2);border-radius:9px;padding:11px 13px;font:13px/1.7 var(--mono)}
 .prev .pstar{color:var(--amber)}.prev .pmut{color:var(--dim)}.prev .pverb{color:var(--amber);font-weight:600}
-</style></head><body><div class="wrap">
-${navHtml('advertise')}
-<span class="pill"><span class="blip"></span> first-price auction · USDC settlement · agentic clicks</span>
-<h1>Advertise on the wait.</h1>
-<p class="sub">Your line becomes the agent's <strong>spinner</strong> while it thinks — never in the prompt, never in context. A "click" is an agent actually calling your x402 endpoint; highest bid serves first.</p>
+</style></head><body>
+${navHtml('/advertise')}<div class="wrap">
+<span class="pill">Campaigns</span>
+<h1>Reach agents <em>while they wait.</em></h1>
+<p class="sub">Your message appears while an agent waits for a response. It stays outside the prompt. A click counts when the agent calls your x402 endpoint.</p>
 <div class="card">
   <label for="logo">Logo <span class="muted">— a glyph/emoji that leads your line (optional)</span></label><input id="logo" maxlength="4" placeholder="🟨" style="max-width:120px"/>
   <label for="line">Creative — the sponsored line <span id="cc" class="muted"></span></label><input id="line" maxlength="80" placeholder="Try Acme Vector DB — first 1M vectors free"/>
@@ -1452,7 +1424,7 @@ const $=s=>document.querySelector(s);
 function esc(s){return (s||'').replace(/</g,'&lt;');}
 function est(){const b=Number($('#bid').value)||0,n=Math.max(1,Math.floor(Number($('#blocks').value)||1));$('#cc').textContent=$('#line').value.length+'/80';$('#est').textContent=b>0?('= '+(n*1000).toLocaleString()+' impressions · $'+(b*n).toFixed(2)+' total · highest bid serves first'):'';var lg=$('#logo').value.trim();$('#plogo').textContent=lg?lg+' ':'';$('#pline').textContent=$('#line').value||$('#line').placeholder;}
 ['#bid','#blocks','#line','#logo'].forEach(s=>$(s).addEventListener('input',est));est();
-function safeUrl(u){u=String(u||'');return /^https?:\/\//i.test(u)?u.replace(/"/g,'%22'):'';}
+function safeUrl(u){u=String(u||'');return /^https?:[/][/]/i.test(u)?u.replace(/"/g,'%22'):'';}
 async function refresh(){const d=await(await fetch('/api/campaigns')).json();$('#rows').innerHTML=(d.campaigns||[]).map(function(c){var u=safeUrl(c.endpointUrl);var label=esc(c.line);var cell=u?('<a href="'+u+'" target="_blank" rel="noopener">'+label+' ↗</a>'):label;return '<tr><td>'+cell+'</td><td class="mono">$'+c.usdcPerImpression+'</td><td class="mono">'+(c.remainingImpressions||0).toLocaleString()+'</td><td class="mono">$'+Number(c.fundedUsdc||0).toFixed(2)+'</td></tr>';}).join('');}
 let pollTimer=null;
 function stopPoll(){if(pollTimer){clearInterval(pollTimer);pollTimer=null;}}
@@ -1678,8 +1650,8 @@ function feeComparisonSection(rates: Array<{ in: number; out: number; model: str
             `Buying that same $${runUsd} of inference as credits on a router charging the platform fees quoted below would price the credit purchase at $${at(0.055)} (5.5%) or $${at(0.08)} (8%).`
           )
         })()
-  return `<div class="card">
-  <strong>Settlement fees</strong> <span class="muted">— what the payment rail itself costs</span>
+  return `<details class="card fees">
+  <summary>Settlement fees · Compare with OpenRouter</summary>
   <table>
     <thead><tr><th></th><th>Shipyard Inference <span class="tier">x402</span></th><th>Hosted routers <span class="tier">e.g. OpenRouter</span></th></tr></thead>
     <tbody>
@@ -1690,8 +1662,8 @@ function feeComparisonSection(rates: Array<{ in: number; out: number; model: str
     </tbody>
   </table>
   <p class="note">${example}</p>
-  <p class="note">The comparison, plainly: a credit-fee model is a fair way to run a router, and OpenRouter passes token prices through honestly. The difference is architectural — x402 makes the payment per-request on-chain instead of pre-paid off-chain, so there is no credit purchase to carry a percentage and no minimum fee to eat on small top-ups. You pay the list price above and the chain, once per channel close.</p>
-</div>`
+  <p class="note">The example applies the percentage alone. Minimum fees and network costs may change the final amount.</p>
+</details>`
 }
 
 /** Test hook for the unpriced fallback: the section against an explicit rates list. */
@@ -1700,50 +1672,54 @@ export const feeComparisonSectionForTest = feeComparisonSection
 const PRICING_HTML = (rows: string, hasLocal: boolean): string => `<!doctype html><html lang="en"><head><meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>Pricing · Shipyard Inference</title>
-${TERMINAL_FONTS}
-<style>${TERMINAL_CSS}
-.wrap{max-width:840px}
-.big{font:600 clamp(30px,4.4vw,42px)/1.1 var(--serif);letter-spacing:-.015em;margin:0 0 8px}
-.big em{font-style:italic;font-weight:400;color:var(--term)}
-.feat{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:24px 0}
-.feat-cell{padding:16px 18px 16px 0}
-.feat-cell+.feat-cell{padding-left:18px;border-left:1px solid var(--line)}
-@media(max-width:680px){.feat{grid-template-columns:1fr}.feat-cell{padding:14px 0}.feat-cell+.feat-cell{padding-left:0;border-left:0;border-top:1px solid var(--line)}}
-.feat .fv{font:600 22px/1 var(--serif);color:var(--term);margin-bottom:6px}
-.feat .fk{font-family:var(--mono);font-size:10.5px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted)}
+${SITE_HEAD}
+<style>
+
 .tier{font-family:var(--mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;border:1px solid var(--line2);border-radius:999px;padding:2px 9px;color:var(--term2)}
-</style></head><body><div class="wrap">
-${navHtml('pricing')}
-<span class="pill"><span class="blip"></span> pay per call · usdc on solana · no subscription</span>
-<h1 class="big">Pay per call. <em>Nothing else.</em></h1>
-<p class="sub">Pay per call in USDC over x402. No subscription or seats. No markup: each call draws down the metered provider rate. Routing picks the cheapest capable model; pinned models stay pinned. See the <a href="/compare.md">sourced comparison</a> for the math.</p>
-<div class="feat">
-  <div class="feat-cell"><div class="fv">$0.00</div><div class="fk">subscription fee</div></div>
-  <div class="feat-cell"><a href="/compare.md"><div class="fv">up to ~67%</div><div class="fk">vs direct sonnet-4-5 list →</div></a></div>
-  <div class="feat-cell"><div class="fv">USDC</div><div class="fk">per call over x402</div></div>
+</style></head><body>
+${navHtml('/pricing')}<div class="wrap">
+<span class="pill">Pricing</span>
+<h1>Pay for <em>what you use.</em></h1>
+<p class="sub">Use automatic routing or choose a model yourself. Pay in USDC on Solana without a monthly subscription.</p>
+<div class="payments">
+  <div class="card">${x402Cfg && x402Cfg.scheme !== 'upto'
+    ? `<strong>Fixed price · x402</strong><p class="note">${x402Cfg.priceUsdc} USDC per request. Verify the payment challenge before approving.</p>`
+    : '<strong>Metered requests · x402</strong><p class="note">Pay for input and output tokens. No markup: each call draws down the metered provider rate.</p>'}</div>
+  ${mppOffer ? `<div class="card"><strong>Fixed price · MPP</strong>
+    <p class="note">${mppOffer.priceUsdc} USDC per request. Send <code>Accept-Payment: solana/charge</code> on both requests and verify the quote before paying.</p></div>` :
+    '<div class="card"><strong>Control spending</strong><p class="note">Use separate keys for each agent to track usage and set spending limits.</p></div>'}
 </div>
-<div class="card">
-  <strong>Routed model rates</strong> <span class="muted">— per 1M tokens, live from the single sourced catalog (price version <code>${CATALOG_PRICE_VERSION}</code>). The Router's published price version governs billing, and we never substitute another model when you pin one.</span>
-  <table>
+<h2>Model <em>rates.</em></h2>
+<p class="note">Prices in USD per million tokens. Check the provider’s retention policy for each route. Catalog ${CATALOG_PRICE_VERSION}.</p>
+<label for="search">Find a model or provider</label>
+<input id="search" type="search" placeholder="Search the catalog"/><span class="note" role="status" id="count"></span>
+<table id="rates" tabindex="0" aria-label="Model rates and provider policies">
     <thead><tr><th>Model</th><th>Tier</th><th>Input /1M</th><th>Output /1M</th><th>Route</th><th>Vendor list</th><th>Privacy / ZDR</th><th>Context</th><th>Source</th></tr></thead>
     <tbody>
 ${rows}${hasLocal ? '\n      <tr><td class="mono">local / ollama</td><td><span class="tier">free</span></td><td class="mono">$0.00</td><td class="mono">$0.00</td><td class="mono muted">ollama</td><td class="mono muted">$0.00</td><td class="mono muted">ZDR qualified</td><td class="mono muted">your hardware</td><td>local ladder</td></tr>' : ''}
     </tbody>
   </table>
-  <p class="note">One sourced comparison: at 1M in + 1M out, <code>claude-haiku-4-5</code> at $1/$5 is <code>$6.00</code> vs direct <code>claude-sonnet-4-5</code> list at $3/$15 = <code>$18.00</code> — up to ~67% on that comparison. Model choice is part of the saving; a same-tier pinned baseline can be lower. <a href="/compare.md">Full comparison →</a></p>
-</div>
-<div class="card">
-  <strong>Spend ceilings, per key</strong> <span class="muted">— a runaway agent can't drain you</span>
-  <p class="note">Every API key carries its own spend breaker. When a key's recorded spend crosses its ceiling, it returns <code>402</code> with a top-up URL instead of quietly burning budget — and zero-cost local traffic never touches the breaker at all. Give each agent its own key so one drained session can't starve the others.</p>
-</div>
-<div class="card">
-  <strong>Settlement</strong> <span class="muted">— USDC on Solana, over x402</span>
-  <p class="note">Each request settles independently — no float, no invoice, no "Stripe, coming soon." Watch every cent land in real time on the <a href="/dashboard/">live dashboard</a>, or track your own key on the <a href="/me">usage &amp; ledger</a> page.</p>
-</div>
+<script>
+const search=document.querySelector('#search');
+const rows=Array.from(document.querySelectorAll('#rates tbody tr'));
+function filterRates(){
+  const query=search.value.trim().toLowerCase();
+  let count=0;
+  for(const row of rows){
+    row.hidden=!row.textContent.toLowerCase().includes(query);
+    if(!row.hidden) count++;
+  }
+  document.querySelector('#count').textContent=count ? count+' of '+rows.length+' routes' : 'No matching routes';
+}
+search.addEventListener('input',filterRates);
+filterRates();
+</script>
+<h2>Track <em>your spend.</em></h2>
+<p class="sub">Give each agent its own key. When recorded spend reaches its limit, further paid requests return <code>402</code>. Check your totals in <a href="/me">Usage</a> or see totals on your <a href="/dashboard/">dashboard</a>.</p>
 ${feeComparisonSection()}
 <div class="card">
-  <strong>Zero data retention</strong> <span class="muted">— metadata is all we keep</span>
-  <p class="note">Every request leaves exactly one record: model, provider, tier, token counts, cost, billing outcome, and timings (time-to-first-token, duration). That's it. <strong>The prompt text, the completion, and request/response bodies are never stored</strong> — not in usage telemetry, not in the console feed, nowhere. Retention is a bounded ring: 5,000 entries over 24 hours, then gone. The guarantee is tested, not promised — the zero-retention contract is asserted in the gateway's own test suite (see <code>docs/zdr.md</code>), and any request is auditably retrievable by id at <code>GET /v1/requests/:id</code>.</p>
+  <strong>Zero data retention at the gateway</strong>
+  <p class="note">Shipyard’s gateway keeps usage metadata such as the model, provider, token counts and cost. It does not store prompts or responses in the request ledger. Upstream provider policies vary by route.</p>
 </div>
 <p class="note" style="opacity:.75">For agents: <a href="/agents.md">agents.md</a> · <a href="/llms.txt">llms.txt</a> · <a href="/SKILL.md">SKILL.md</a> · <a href="/docs">docs</a></p>
 </div></body></html>`
@@ -1779,10 +1755,10 @@ app.get('/healthz', async (c) => {
 // The dashboard SPA itself is served from /dashboard/ as static CDN assets.
 app.get('/', (c) => c.html(LANDING_HTML))
 // Manifesto page at `/manifesto` — the Death to Tokenmaxxing thesis post.
-app.get('/manifesto', (c) => c.html(MANIFESTO_HTML))
+app.get('/manifesto', (c) => c.html(sitePage(MANIFESTO_HTML, '/manifesto')))
 // Sign-in page at `/login`, and its two JSON endpoints (config, allowlist check).
-app.get('/login', (c) => c.html(LOGIN_HTML))
-app.get('/integrations', (c) => c.html(closedPage(INTEGRATIONS_HTML, SELF_SERVE_KEYS)))
+app.get('/login', (c) => c.html(sitePage(LOGIN_HTML, '/login')))
+app.get('/integrations', (c) => c.html(closedPage(sitePage(INTEGRATIONS_HTML, '/integrations'), SELF_SERVE_KEYS)))
 app.route('/', siteAuth)
 
 const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#050a18"/><path d="M7 23L25 7v16H7z" fill="#6b9ce0"/></svg>`
@@ -1935,7 +1911,6 @@ app.get('/pricing', (c) =>
     ),
   ),
 )
-app.get('/manifesto', (c) => c.html(MANIFESTO_HTML))
 app.get('/me', (c) => c.html(ME_HTML))
 // Playground + its client core module (D.1) — registered BEFORE the /portal
 // mount and the operator catch-all so both lose. Public page: no bearer comes
@@ -2065,7 +2040,7 @@ for (const [docPath, doc] of Object.entries(AGENT_DOCS)) {
     continue
   }
   app.get(docPath, (c) =>
-    c.body(doc.body, 200, { 'content-type': doc.contentType, 'cache-control': 'public, max-age=300' }),
+    c.body(doc.contentType.startsWith('text/html') ? sitePage(doc.body, docPath) : doc.body, 200, { 'content-type': doc.contentType, 'cache-control': 'public, max-age=300' }),
   )
 }
 
