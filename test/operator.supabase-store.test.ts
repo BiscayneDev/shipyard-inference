@@ -57,15 +57,15 @@ test('append is a no-op on empty input (no request)', async () => {
   assert.equal(called, false)
 })
 
-test('replay range-filters by `since`, orders by at, and pages until drained', async () => {
+test('replay range-filters by `since`, orders timestamp ties by id, and pages until drained', async () => {
   // 2300 rows newer than `since`; PostgREST returns at most pageSize=1000 per call.
-  const all = Array.from({ length: 2300 }, (_, i) => req(1000 + i))
+  const all = Array.from({ length: 2300 }, (_, i) => req(1000 + Math.floor(i / 3)))
   const seen: string[] = []
   const fakeFetch = (async (url: string | URL | Request) => {
     const u = new URL(String(url))
     seen.push(u.searchParams.get('offset') + ':' + u.searchParams.get('limit'))
     assert.equal(u.searchParams.get('at'), 'gte.500')
-    assert.equal(u.searchParams.get('order'), 'at.asc')
+    assert.equal(u.searchParams.get('order'), 'at.asc,id.asc')
     const offset = Number(u.searchParams.get('offset'))
     const limit = Number(u.searchParams.get('limit'))
     const page = all.slice(offset, offset + limit).map((event) => ({ event }))
@@ -77,7 +77,8 @@ test('replay range-filters by `since`, orders by at, and pages until drained', a
 
   assert.equal(out.length, 2300)
   assert.equal(out[0].at, 1000)
-  assert.equal(out[out.length - 1].at, 3299)
+  assert.equal(out[out.length - 1].at, 1766)
+  assert.deepEqual(out, all)
   assert.deepEqual(seen, ['0:1000', '1000:1000', '2000:1000']) // last short page ends the loop
 })
 
