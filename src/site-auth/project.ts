@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { Hono, type Context } from 'hono'
 import { getCookie, setCookie } from 'hono/cookie'
-import type { ApiKeyStore, OAuthStore } from '../../dist/gateway/index.js'
+import type { ApiKeyStore, OAuthStore } from '../gateway/index.js'
 import { browserOnly, siteManaged, type Member } from './session.js'
 
 // Reuse the existing atomic code store. Prefixes keep these records outside
