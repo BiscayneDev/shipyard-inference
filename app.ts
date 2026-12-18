@@ -1005,7 +1005,14 @@ ${SELF_SERVE_CSS}
 .dash dialog::backdrop{background:#11284073}
 .dash #gate{display:grid;grid-template-columns:1.15fr 1fr;gap:7%;align-items:center;margin:10vh 0}
 #projectDialog{width:min(94%,570px);max-width:100%;padding:clamp(18px,4vw,32px);background:var(--bg);border:1px solid var(--line);border-radius:18px;color:var(--fg)}
-#projectDialog h2{font-size:32px}
+#projectDialog h2{font-size:clamp(29px,4vw,38px);margin:0 0 10px}
+#projectDialog .pill{margin:0 0 18px}
+#projectDialog .note{line-height:1.55;margin:10px 0}
+#projectDialog .code-step{margin:22px 0;padding:18px 0;border-block:1px solid var(--line)}
+#projectDialog summary{cursor:pointer;font-size:13px;color:var(--muted);padding:10px 0 0}
+#projectDialog .code-step button{margin:4px 0 0}
+#projectDialog #projectCode{font:15px var(--mono)}
+#projectDialog .err:empty{display:none}
 #projectDialog pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .dash .previous{display:block;margin:18px 0 0;background:none;padding:0;color:var(--fg);text-decoration:underline;text-underline-offset:4px}
 .dash #projectDialog .quiet{margin-right:14px}
@@ -1070,13 +1077,18 @@ ${navHtml('/dashboard/')}
 </section>
 <dialog id="projectDialog" aria-labelledby="projectTitle">
   <form id="openProject">
-    <h2 id="projectTitle">Open an existing project</h2>
-    <p class="note">Run this in a terminal where SHIPYARD_API_KEY is already set. The terminal authenticates directly with Shipyard. The code expires in five minutes.</p>
-    <pre id="command"></pre>
-    <button type="button" id="copyCommand" class="quiet">Copy command</button>
-    <label for="projectCode">One-time project code</label>
+    <span class="pill">Existing project</span>
+    <h2 id="projectTitle">View usage <em>and billing.</em></h2>
+    <p class="note">Open a read-only view for one hour. Your project stays separate from your email account.</p>
+    <div class="code-step">
+      <strong>1. Get a one-time code</strong>
+      <p class="note">Run this command in the terminal where you set <code>SHIPYARD_API_KEY</code>.</p>
+      <button type="button" id="copyCommand" class="quiet">Copy command</button>
+      <details id="showCommand"><summary>Review command</summary><pre id="command"></pre></details>
+    </div>
+    <label for="projectCode">2. Enter the code from your terminal</label>
     <input id="projectCode" required autocomplete="off" pattern="[A-Za-z0-9_\\-]{24}" minlength="24" maxlength="24"/>
-    <p class="note">View usage and billing for one hour. This won’t link the project to an email address.</p>
+    <p class="note">The code expires in five minutes.</p>
     <p id="projectError" role="alert" class="err"></p>
     <button type="button" class="quiet" id="cancelProject">Cancel</button><button>Open project →</button>
   </form>
@@ -1167,14 +1179,16 @@ const views={
 let view='',pendingEdit;
 const previous=location.pathname==='/dashboard/project';
 const projectDialog=$('#projectDialog');
-$('#command').textContent='printf "%s\\n" "Authorization: Bearer $SHIPYARD_API_KEY" | curl -fsS -X POST -H @- '+location.origin+'/api/project/code';
+$('#command').textContent='printf "%s\\\\n" "Authorization: Bearer $SHIPYARD_API_KEY" | curl -fsS -X POST -H @- '+location.origin+'/api/project/code';
 $('#copyCommand').onclick=async()=>{
   try{await navigator.clipboard.writeText($('#command').textContent);$('#copyCommand').textContent='Copied'}
-  catch{$('#copyCommand').textContent='Select the command to copy'}
+  catch{$('#showCommand').open=true;$('#copyCommand').textContent='Select the command below'}
 };
 document.querySelectorAll('[data-previous]').forEach(button=>button.onclick=()=>{
   $('#projectError').textContent='';
   $('#projectCode').value='';
+  $('#showCommand').open=false;
+  $('#copyCommand').textContent='Copy command';
   projectDialog.showModal();
 });
 $('#cancelProject').onclick=()=>projectDialog.close();
