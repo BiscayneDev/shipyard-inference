@@ -3,7 +3,7 @@
   const link = document.getElementById('signin-link')
   if (!link) return
   const headers = { 'X-Shipyard-Site': '1' }
-  const sensitive = document.querySelector('.dash, .setup, .play')
+  const sensitive = document.querySelector('.dash, .setup, .play, .clients')
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('shipyard-account') : null
   if (channel) channel.onmessage = () => location.reload()
   window.addEventListener('pageshow', e => { if (e.persisted) location.reload() })
