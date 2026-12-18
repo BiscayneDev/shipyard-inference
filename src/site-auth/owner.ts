@@ -23,6 +23,36 @@ export function canIssue(project:string,keys:Account[]){
     && new Set(keys.map(k=>JSON.stringify([...(k.scopes??[])].sort()))).size<=1
 }
 
+// Use the dedicated Inference Auth database only. Never fall back to the
+// gateway credential. The RPC rechecks both identities and protects all admins.
+async function deleteSignup(c:Context,store:ApiKeyStore,project:string,confirmation:unknown){
+  const secret=process.env.SHIPYARD_SITE_DELETE_SECRET
+  const token=verifiedToken(c)
+  const {url,anonKey}=siteAuthConfig()
+  if(!token||!secret||!/^[a-f0-9]{64}$/.test(secret)||!url.startsWith('https://'))return c.json({error:'Account deletion is disabled.'},503)
+  const actor=c.get('member').userId as string
+  const people=await directory(c,false)
+  const matches=people?.filter(p=>projectFor(p.id)===project)
+  if(!matches||matches.length!==1)return c.json({error:'A unique signup is required.'},409)
+  const target=matches[0]!
+  if(target.id===actor)return c.json({error:'You cannot delete your own account.'},403)
+  if(!target.email||confirmation!==target.email)return c.json({error:'Type the exact account email.'},400)
+  // listProject is capped. Check every credential, including legacy keys.
+  const keys=(await store.listAccounts()).filter(k=>(k.projectId??k.userId)===project)
+  if(keys.some(k=>k.status!=='revoked'||k.wallet||renameLocked(k))||project.startsWith('dock_')){
+    return c.json({error:'Revoke live keys first. Wallet and Dock projects are protected.'},409)
+  }
+  const response=await fetch(url+'/rest/v1/rpc/inference_delete_signup',{
+    method:'POST',redirect:'error',signal:AbortSignal.timeout(8000),
+    headers:{apikey:anonKey,authorization:'Bearer '+token,'content-type':'application/json'},
+    body:JSON.stringify({p_guard:secret,p_target:target.id,p_email:target.email})
+  })
+  if(!response.ok)throw Error('Could not confirm account deletion')
+  if(await response.json()!==true)return c.json({error:'Protected or changed account. Refresh before retrying.'},409)
+  console.info(JSON.stringify({event:'owner.delete_signup',actor,project}))
+  return c.json({ok:true})
+}
+
 type Settings=ReturnType<typeof ownerProjects>
 export async function manage(c:Context,store:ApiKeyStore,settings:Settings,open:boolean){
   // Never accept a reader session, operator bearer, or temporary project code as an owner grant.
@@ -31,6 +61,7 @@ export async function manage(c:Context,store:ApiKeyStore,settings:Settings,open:
   const project=input?.project
   if(typeof project!=='string'||!/^[a-zA-Z0-9_.:@-]{1,120}$/.test(project))return c.json({error:'Invalid project.'},400)
   const {action,id}=input
+  if(action==='deleteSignup')return deleteSignup(c,store,project,input.confirmation)
   const fail=(error:string)=>c.json({error},400)
   if(!['name','budget','create','rename','revoke'].includes(action))return fail('Unknown action.')
   const keys=await store.listProject?.(project)
