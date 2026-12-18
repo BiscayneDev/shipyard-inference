@@ -62,7 +62,7 @@ import {
   createOwnerKeyApp,
   createOAuthApp,
   consentSessionResolver,
-  SupabaseOAuthStore,
+  SupabaseOAuthStore, MemoryOAuthStore,
   resolveAuth,
   MemoryApiKeyStore,
   SupabaseApiKeyStore,
@@ -121,6 +121,7 @@ import {
 // Agent-discoverable text/HTML routes, generated from public/agent-docs/** by
 // scripts/build-web.mjs (same pattern as the landing/manifesto/login pages).
 import { AGENT_DOCS } from './agent-docs.generated.js'
+import { projectAccess } from './src/site-auth/project.js'
 import { siteAuth } from './src/site-auth/routes.js'
 import { browserOnly, requireMember, siteManaged, type Member } from './src/site-auth/session.js'
 import type { Account } from './dist/gateway/index.js'
@@ -1003,6 +1004,11 @@ ${SELF_SERVE_CSS}
 .dash dialog{color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:16px;width:min(92%,420px);padding:24px}
 .dash dialog::backdrop{background:#11284073}
 .dash #gate{display:grid;grid-template-columns:1.15fr 1fr;gap:7%;align-items:center;margin:10vh 0}
+#projectDialog{width:min(94%,570px);max-width:100%;padding:clamp(18px,4vw,32px);background:var(--bg);border:1px solid var(--line);border-radius:18px;color:var(--fg)}
+#projectDialog h2{font-size:32px}
+#projectDialog pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.dash .previous{display:block;margin:18px 0 0;background:none;padding:0;color:var(--fg);text-decoration:underline;text-underline-offset:4px}
+.dash #projectDialog .quiet{margin-right:14px}
 #gate .sub{max-width:35ch}
 #gate svg{display:block;width:100%;border-radius:18px}
 #gate a+a{margin-left:22px;font-size:14px}
@@ -1046,6 +1052,7 @@ ${navHtml('/dashboard/')}
     <h1>Your inference,<br/><em>at a glance.</em></h1>
     <p class="sub">Sign in to manage API keys, see what your agents use and track spending across your project.</p>
     <a class="btn" href="/login" data-signin>Sign in</a><a href="/docs">Read the docs →</a>
+    <button class="previous" data-previous>Already have a project? Open it with a code</button>
   </div>
   <svg viewBox="0 0 440 380" fill="none" aria-hidden="true">
     <defs><pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="10" cy="10" r="1" fill="#ccd6df" opacity=".25"/></pattern></defs>
@@ -1061,6 +1068,19 @@ ${navHtml('/dashboard/')}
     <circle cx="220" cy="190" r="38" fill="#faf8f1"/><path d="M202 206 234 174v32zm11-5h16V185z" fill="#112840" fill-rule="evenodd"/><circle cx="211" cy="183" r="5" fill="#ed510f"/>
   </svg>
 </section>
+<dialog id="projectDialog" aria-labelledby="projectTitle">
+  <form id="openProject">
+    <h2 id="projectTitle">Open an existing project</h2>
+    <p class="note">Run this in a terminal where SHIPYARD_API_KEY is already set. The terminal authenticates directly with Shipyard. The code expires in five minutes.</p>
+    <pre id="command"></pre>
+    <button type="button" id="copyCommand" class="quiet">Copy command</button>
+    <label for="projectCode">One-time project code</label>
+    <input id="projectCode" required autocomplete="off" pattern="[A-Za-z0-9_\\-]{24}" minlength="24" maxlength="24"/>
+    <p class="note">View usage and billing for one hour. This won’t link the project to an email address.</p>
+    <p id="projectError" role="alert" class="err"></p>
+    <button type="button" class="quiet" id="cancelProject">Cancel</button><button>Open project →</button>
+  </form>
+</dialog>
 <div id="member" hidden>
 <div class="bar"><span class="pill">Dashboard</span><span id="acct" class="muted"></span></div>
 <h1 id="heading">Project <em>overview.</em></h1>
@@ -1068,6 +1088,7 @@ ${navHtml('/dashboard/')}
   <a href="#overview">Overview</a><a href="#keys">API keys</a><a href="#usage">Usage</a><a href="#billing">Billing</a>
 </nav>
 <p class="sub" id="description"></p>
+<button id="closeProject" class="quiet" hidden>Close read-only project</button>
 <div id="out">
   <section data-view="overview" hidden>
     <div class="bar"><strong>Last 24 hours</strong><button class="quiet" id="refresh">Refresh</button></div>
@@ -1082,6 +1103,7 @@ ${navHtml('/dashboard/')}
       <div class="card limit"><h2>Daily limit</h2><div id="funding" class="metric"></div><progress aria-label="Daily spend" hidden></progress><p class="note" id="funding-note"></p><a href="#billing">Review billing →</a></div>
     </div>
     <p class="note"><a href="/docs">Connect an app</a> · <a href="/playground">Open Playground</a> · <a href="/models">Explore models</a></p>
+    <button class="previous" data-previous>Looking for an older project?</button>
   </section>
   <section data-view="keys" hidden>
     <div id="fresh" hidden class="card">
@@ -1143,9 +1165,36 @@ const views={
   billing:['Project <em>billing.</em>','Track spending and limits across all your project keys.']
 };
 let view='',pendingEdit;
+const previous=location.pathname==='/dashboard/project';
+const projectDialog=$('#projectDialog');
+$('#command').textContent='printf "%s\\n" "Authorization: Bearer $SHIPYARD_API_KEY" | curl -fsS -X POST -H @- '+location.origin+'/api/project/code';
+$('#copyCommand').onclick=async()=>{
+  try{await navigator.clipboard.writeText($('#command').textContent);$('#copyCommand').textContent='Copied'}
+  catch{$('#copyCommand').textContent='Select the command to copy'}
+};
+document.querySelectorAll('[data-previous]').forEach(button=>button.onclick=()=>{
+  $('#projectError').textContent='';
+  $('#projectCode').value='';
+  projectDialog.showModal();
+});
+$('#cancelProject').onclick=()=>projectDialog.close();
+async function projectAction(path,body){
+  const res=await fetch('/api/project/'+path,{method:'POST',headers:{'content-type':'application/json','X-Shipyard-Site':'1'},body:JSON.stringify(body)});
+  if(!res.ok)throw Error((await res.json()).error||'Please try again.');
+}
+$('#openProject').onsubmit=async e=>{
+  e.preventDefault();
+  try{await projectAction('open',{code:$('#projectCode').value.trim()});location.replace('/dashboard/project')}
+  catch(error){$('#projectError').textContent=error.message}
+};
+$('#closeProject').onclick=async()=>{
+  try{await projectAction('close');location.replace('/dashboard/')}
+  catch{$('#load-error').textContent='Could not close this session. Please retry.'}
+};
 function navigate(){
   const hash=location.hash.slice(1);
   view=Object.hasOwn(views,hash)?hash:location.pathname==='/keys'?'keys':location.pathname==='/me'?'usage':'overview';
+  if(previous&&view==='keys')view='overview';
   $('#heading').innerHTML=views[view][0];
   $('#description').textContent=views[view][1];
   document.querySelectorAll('.views a').forEach(a=>{
@@ -1158,9 +1207,10 @@ function navigate(){
 }
 async function request(path,method='GET',body){
   const headers={'content-type':'application/json','X-Shipyard-Site':'1'};
-  const response=await fetch('/api/account/'+path,{method,headers,body:JSON.stringify(body),credentials:'same-origin',cache:'no-store'});
+  const response=await fetch((previous?'/api/project/':'/api/account/')+path,{method,headers,body:JSON.stringify(body),credentials:'same-origin',cache:'no-store'});
   const data=await response.json();
   if((response.status===401||response.status===403)&&data.code!=='self_serve_closed'){
+    if(previous){location.replace('/dashboard/');throw Error('Project access expired.')}
     document.dispatchEvent(new CustomEvent('shipyard-session',{detail:''}));
     $('#member').hidden=true;
     $('#edit').close();
@@ -1192,8 +1242,12 @@ async function perform(action){
 }
 async function load(){
   const data=await request('me?limits=1');
-  document.dispatchEvent(new CustomEvent('shipyard-session',{detail:data.account.email}));
-  $('#acct').textContent=data.account.email||data.account.label||data.account.userId;
+  if(previous){
+    $('.views a[href="#keys"]').hidden=true;
+    $('#closeProject').hidden=false;
+    document.querySelectorAll('[data-previous]').forEach(el=>el.hidden=true);
+  }else document.dispatchEvent(new CustomEvent('shipyard-session',{detail:data.account.email}));
+  $('#acct').textContent=data.account.projectLabel||data.account.email||data.account.label||data.account.userId;
   $('#reqs').textContent=data.requests.toLocaleString();
   $('#spent').textContent=money(data.spentUsd);
   $('#saved').textContent=money(data.savedUsd);
@@ -2055,6 +2109,15 @@ app.get('/login', (c) => c.html(c.req.query('dialog') === '1'
 app.get('/integrations', (c) => c.html(sitePage(AGENT_DOCS['/docs'].body, '/docs')))
 app.get('/docs/quickstart', (c) => c.redirect('/docs#quickstart'))
 app.get('/compare', (c) => c.redirect('/models#compare'))
+const previous = projectAccess(onceStore ?? new MemoryOAuthStore(),keyStore)
+app.route('/',previous.routes)
+app.use('/api/auth/logout',browserOnly,async(c,next)=>{await previous.close(c);await next()})
+app.use('/api/project/me/*',browserOnly,async(c,next)=>{
+  const member=await previous.read(c)
+  if(!member)return c.json({error:'Open your project with a new code.'},401)
+  c.set('member',member)
+  await next()
+})
 app.route('/', siteAuth)
 
 const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#050a18"/><path d="M7 23L25 7v16H7z" fill="#6b9ce0"/></svg>`
@@ -2197,7 +2260,7 @@ app.get('/upto-bundle.js', (c) =>
 )
 // The live per-user dashboard — registered BEFORE the operator mount so it wins
 // over the operator SPA's `*` catch-all (which served the token-gate here).
-for (const path of ['/dashboard', '/dashboard/', '/me', '/keys']) app.get(path, c => c.html(dashboardHtml()))
+for (const path of ['/dashboard', '/dashboard/', '/dashboard/project', '/me', '/keys']) app.get(path, c => c.html(dashboardHtml()))
 for (const path of ['/models', '/pricing']) app.get(path, c => c.html(modelsHtml()))
 // Playground + its client core module (D.1) — registered BEFORE the /portal
 // mount and the operator catch-all so both lose. Public page: no bearer comes
@@ -2435,7 +2498,7 @@ app.use('/api/*', async (c, next) => {
 // A developer's own earnings — routing savings (live, per-user from the hub) +
 // idle-attention kickbacks. Key-authed; registered after the hub-boot middleware
 // (so it has data) and before the operator mount (so it isn't swallowed).
-app.on('GET', ['/api/me', '/api/account/me'], async (c) => {
+app.on('GET', ['/api/me', '/api/account/me','/api/project/me'], async (c) => {
   const member = c.get('member')
   const auth = member ? { ok:true, account:memberAccount(member) } :
     await resolveAuth({ keyStore }, c.req.header('authorization'))
@@ -2514,7 +2577,7 @@ const windowLabel = (ms: number): string => {
   }
   return `${Math.max(1, Math.round(ms / 1000))}s`
 }
-app.on('GET', ['/api/me/usage', '/api/account/me/usage'], async (c) => {
+app.on('GET', ['/api/me/usage', '/api/account/me/usage','/api/project/me/usage'], async (c) => {
   const member = c.get('member')
   const auth = member ? { ok:true, account:memberAccount(member) } :
     await resolveAuth({ keyStore }, c.req.header('authorization'))

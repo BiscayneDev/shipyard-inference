@@ -22,9 +22,10 @@
   }
   document.addEventListener('shipyard-session',e => account(e.detail))
   // Setup and Dashboard already verify the session when loading their data.
-  const known = document.querySelector('#acct')?.textContent || document.body.dataset.account
+  const project = location.pathname==='/dashboard/project'
+  const known = !project && (document.querySelector('#acct')?.textContent || document.body.dataset.account)
   if (known) account(known)
-  if (!document.querySelector('.dash, .setup')) fetch('/api/auth/session',{headers,cache:'no-store'}).then(async r=>{
+  if (project || !document.querySelector('.dash, .setup')) fetch('/api/auth/session',{headers,cache:'no-store'}).then(async r=>{
     if (r.ok) account((await r.json()).email)
   }).catch(()=>{})
   document.addEventListener('click', async event => {
@@ -50,7 +51,7 @@
     if (e.data==='shipyard:close') return dialog.close()
     if (e.data!=='shipyard:account') return
     channel?.postMessage('signin')
-    if (sensitive) location.reload()
+    if (sensitive && !project) location.reload()
     else location.assign('/dashboard/')
   })
 })()

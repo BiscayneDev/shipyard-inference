@@ -18,3 +18,9 @@ An invited customer opens /dashboard/ and verifies their email by code. The serv
 ## Session boundary
 
 The browser sends same-origin HTTP-only secure cookies. Account requests require X-Shipyard-Site and mutations require a matching Origin. Exclude /api/account/* and /api/auth/* from shared caches. Redact Cookie, Set-Cookie, authorization and sign-in request bodies in request logging. Keep the existing self-serve switch off if new keys should be paused. Dashboard reads continue to work.
+
+## Existing projects
+
+Existing customers can open a read-only view from the dashboard, including customers without an invited email. In a shell with SHIPYARD_API_KEY set, use the dashboard’s copyable command. It sends the credential directly to the Inference host. Only the resulting code goes into the browser. Treat the code as private. It expires after five minutes and works once.
+
+The server uses the existing OAuth code table with distinct record prefixes and atomic redemption. A separate HttpOnly session grants one hour of usage and billing access at /dashboard/project. Every read checks the original key against the project key list, including the historical user_id fallback. Revocation and closing the view end access. This view cannot list or manage keys, spend funds, link identities or change permissions. The original API management paths keep working. Verify both scoped and unscoped keys in staging.

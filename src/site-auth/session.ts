@@ -36,7 +36,7 @@ export function siteManaged(projectId?: string) {
   return !!projectId && (projectId.startsWith(sitePrefix) || Object.values(legacyOwners()).includes(projectId))
 }
 
-export interface Member { userId: string; email: string; projectId: string }
+export interface Member { userId: string; email: string; projectId: string; projectLabel?: string }
 type AuthUser = { id?: string; email?: string; email_confirmed_at?: string; is_anonymous?: boolean }
 function member(user: AuthUser): Member | null {
   if (!user.id || !user.email || !user.email_confirmed_at || user.is_anonymous ||
