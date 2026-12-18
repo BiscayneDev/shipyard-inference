@@ -27,6 +27,9 @@ export interface UsageRollupEvent {
   usage?: Partial<UsageInfo> | undefined
   /** Real provider cost of the request, when priced. */
   actualCostUsd?: number
+  model?: string
+  baselineCostUsd?: number
+  savedUsd?: number
 }
 
 export interface UsageSurfaceRow {
@@ -45,7 +48,20 @@ export interface UsageSurfaceRow {
   direction: 'up' | 'down' | 'flat' | null
 }
 
+interface UsageCounts {
+  requests: number
+  tokens: number
+  spentUsd: number
+}
+
+const counts = (): UsageCounts => ({ requests: 0, tokens: 0, spentUsd: 0 })
+
 export interface UsageRollup {
+  /** Recorded provider costs include BYO traffic, not just billed calls. */
+  totals: UsageCounts & { baselineUsd: number; savedUsd: number }
+  models: (UsageCounts & { model: string })[]
+  /** Rolling intervals (start, end], labelled by their start in unix-ms. */
+  buckets: (UsageCounts & { at: number })[]
   /** Length of the (queried and comparison) window, ms. */
   windowMs: number
   /** Wall-clock the rollup was computed at (unix-ms). */
@@ -109,16 +125,34 @@ export function buildUsageRollup(
   const curStart = at - windowMs
   const prevStart = at - 2 * windowMs
 
-  const buckets = new Map<string, SurfaceAccumulator>()
+  // Hourly for 24h, daily for 7d/30d. Bound allocations for arbitrary API windows.
+  const step = windowMs <= 86_400_000 ? 3_600_000 : Math.max(86_400_000, Math.ceil(windowMs / 366))
+  const buckets = Array.from({ length: Math.ceil(windowMs / step) }, (_, i) => ({
+    at: curStart + i * step, ...counts(),
+  }))
+  const totals = { ...counts(), baselineUsd: 0, savedUsd: 0 }
+  const byModel = new Map<string, UsageCounts>()
+  const bySurface = new Map<string, SurfaceAccumulator>()
   for (const event of events) {
     if (opts.userId !== undefined && event.userId !== opts.userId) continue
     const t = event.at
     if (typeof t !== 'number' || !Number.isFinite(t) || t <= prevStart || t > at) continue
     const surface = usageSurfaceLabel(event)
-    const acc = buckets.get(surface) ?? emptyAccumulator()
+    const acc = bySurface.get(surface) ?? emptyAccumulator()
     const { inputTokens, outputTokens } = tokensOf(event)
     const cost = event.actualCostUsd ?? 0
     if (t > curStart) {
+      const model = typeof event.model === 'string' && event.model.trim() || 'unknown'
+      const row = byModel.get(model) ?? counts()
+      byModel.set(model, row)
+      const bucket = buckets[Math.ceil((t - curStart) / step) - 1]
+      for (const group of [totals, row, bucket]) {
+        group.requests++
+        group.tokens += inputTokens + outputTokens
+        group.spentUsd += cost
+      }
+      totals.baselineUsd += event.baselineCostUsd ?? 0
+      totals.savedUsd += event.savedUsd ?? 0
       acc.requests += 1
       acc.inputTokens += inputTokens
       acc.outputTokens += outputTokens
@@ -127,11 +161,11 @@ export function buildUsageRollup(
       acc.prevRequests += 1
       acc.prevCostUsd += cost
     }
-    buckets.set(surface, acc)
+    bySurface.set(surface, acc)
   }
 
   const surfaces: UsageSurfaceRow[] = []
-  for (const [surface, acc] of buckets) {
+  for (const [surface, acc] of bySurface) {
     if (acc.requests === 0 && acc.prevRequests === 0) continue
     const deltaPct =
       acc.prevCostUsd > 0 ? Math.round(((acc.costUsd - acc.prevCostUsd) / acc.prevCostUsd) * 100) : null
@@ -153,5 +187,10 @@ export function buildUsageRollup(
       b.requests - a.requests ||
       a.surface.localeCompare(b.surface),
   )
-  return { windowMs, at, surfaces }
+  const models = Array.from(byModel, ([model, row]) => ({ model, ...row }))
+    .sort((a, b) => b.requests - a.requests || b.spentUsd - a.spentUsd || a.model.localeCompare(b.model))
+  for (const group of [totals, ...models, ...buckets]) group.spentUsd = r6(group.spentUsd)
+  totals.baselineUsd = r6(totals.baselineUsd)
+  totals.savedUsd = r6(totals.savedUsd)
+  return { windowMs, at, surfaces, totals, models, buckets }
 }

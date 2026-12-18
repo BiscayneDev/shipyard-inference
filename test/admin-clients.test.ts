@@ -67,4 +67,8 @@ test('verified admin only, no bearer fallback, full history and isolated project
   const usage=await (await get('/api/account/me/usage?window=30d','owner')).json()
   assert.equal(usage.surfaces[0].spentUsd,2)
   assert.equal(usage.surfaces[0].deltaPct,100)
+  assert.equal(usage.totals.spentUsd,2)
+  assert.equal(usage.models[0].requests,1)
+  assert.equal(usage.buckets.length,30)
+  assert.equal(usage.buckets.reduce((sum:number,b:{requests:number})=>sum+b.requests,0),1)
 })
