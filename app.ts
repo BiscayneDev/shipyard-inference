@@ -2833,7 +2833,7 @@ app.get('/api/account/admin/clients',async c=>{
     }
     const rows=report.projects.map(row=>{
       const setting=settings?.get(row.project)
-      return {...row,canDeleteSignup:!!(owner&&process.env.SHIPYARD_SITE_DELETE_SERVICE_KEY&&row.signup&&
+      return {...row,canDeleteSignup:!!(owner&&process.env.SHIPYARD_SITE_DELETE_SECRET&&row.signup&&
           row.project!==c.get('member')?.projectId&&!row.wallet&&!row.project.startsWith('dock_')&&!row.keys.some(k=>k.renameLocked)),
         name:setting?.name??null,dailyCapUsd:setting?.dailyCapUsd??null,
         defaultCapUsd:capFor(projectLimits,row.project)??null,spentTodayUsd:settings?setting?.spentUsd??0:null,

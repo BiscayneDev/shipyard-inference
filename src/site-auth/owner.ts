@@ -26,9 +26,10 @@ export function canIssue(project:string,keys:Account[]){
 // Use the dedicated Inference Auth database only. Never fall back to the
 // gateway credential. The RPC rechecks both identities and protects all admins.
 async function deleteSignup(c:Context,store:ApiKeyStore,project:string,confirmation:unknown){
-  const secret=process.env.SHIPYARD_SITE_DELETE_SERVICE_KEY
-  const {url}=siteAuthConfig()
-  if(!secret||!url.startsWith('https://'))return c.json({error:'Account deletion is disabled.'},503)
+  const secret=process.env.SHIPYARD_SITE_DELETE_SECRET
+  const token=verifiedToken(c)
+  const {url,anonKey}=siteAuthConfig()
+  if(!token||!secret||!/^[a-f0-9]{64}$/.test(secret)||!url.startsWith('https://'))return c.json({error:'Account deletion is disabled.'},503)
   const actor=c.get('member').userId as string
   const people=await directory(c,false)
   const matches=people?.filter(p=>projectFor(p.id)===project)
@@ -43,8 +44,8 @@ async function deleteSignup(c:Context,store:ApiKeyStore,project:string,confirmat
   }
   const response=await fetch(url+'/rest/v1/rpc/inference_delete_signup',{
     method:'POST',redirect:'error',signal:AbortSignal.timeout(8000),
-    headers:{apikey:secret,authorization:'Bearer '+secret,'content-type':'application/json'},
-    body:JSON.stringify({p_actor:actor,p_target:target.id,p_email:target.email})
+    headers:{apikey:anonKey,authorization:'Bearer '+token,'content-type':'application/json'},
+    body:JSON.stringify({p_guard:secret,p_target:target.id,p_email:target.email})
   })
   if(!response.ok)throw Error('Could not confirm account deletion')
   if(await response.json()!==true)return c.json({error:'Protected or changed account. Refresh before retrying.'},409)

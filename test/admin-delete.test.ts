@@ -7,7 +7,7 @@ import { projectFor } from '../src/site-auth/session.ts'
 
 test('signup deletion checks role, target, confirmation and all keys before the restricted RPC',async t=>{
   Object.assign(process.env,{SHIPYARD_SITE_SUPABASE_URL:'https://site.invalid',SHIPYARD_SITE_SUPABASE_ANON_KEY:'example',
-    SHIPYARD_SITE_DELETE_SERVICE_KEY:'local-only',SHIPYARD_SITE_PROJECTS:''})
+    SHIPYARD_SITE_DELETE_SECRET:'a'.repeat(64),SHIPYARD_SITE_PROJECTS:''})
   const accounts=['owner','other'].map(id=>({id,verified:true,email:id+'@example.com'}))
   const store=new MemoryApiKeyStore()
   let calls=0,permit=false
@@ -16,8 +16,8 @@ test('signup deletion checks role, target, confirmation and all keys before the 
     if(path.endsWith('/inference_is_owner'))return Response.json(bearer==='Bearer owner')
     if(path.endsWith('/inference_directory'))return Response.json(accounts)
     assert.ok(path.endsWith('/inference_delete_signup'))
-    assert.equal(bearer,'Bearer local-only')
-    assert.deepEqual(JSON.parse(String(opts.body)),{p_actor:'owner',p_target:'other',p_email:'other@example.com'})
+    assert.equal(bearer,'Bearer owner')
+    assert.deepEqual(JSON.parse(String(opts.body)),{p_guard:'a'.repeat(64),p_target:'other',p_email:'other@example.com'})
     calls++
     return Response.json(permit)
   })
@@ -38,7 +38,7 @@ test('signup deletion checks role, target, confirmation and all keys before the 
   assert.equal(await call(),409)
   permit=true
   assert.equal(await call(),200)
-  delete process.env.SHIPYARD_SITE_DELETE_SERVICE_KEY
+  delete process.env.SHIPYARD_SITE_DELETE_SECRET
   assert.equal(await call(),503)
   assert.equal(calls,2)
 })
