@@ -1,10 +1,12 @@
 # Pricing · Shipyard Inference
 
-Pay per call in USDC over x402. No subscription or seats. No markup: each call draws down the metered provider rate. The Router's published price version (`2026-12-06-v2`) governs billing, and every receipt stamps both `priceVersion` and the exact `model` id served — pinned requests never substitute another model.
+Pay per call in USDC over x402. No subscription or seats. No markup: each call draws down the metered provider rate. The Router's published price version (`2026-12-23-v3`) governs billing, and every receipt stamps both `priceVersion` and the exact `model` id served — pinned requests never substitute another model.
+
+SubQ Savant 1.4 and 1.5 use [promotional text rates](https://docs.subq.ai/using-the-api/models/) through December 27, 2026 at 11:59 PM Pacific. Savant 1.5 requires early access. For the full Venice and SubQ prices and explicit-only models, see the deployment’s `/v1/models` and `/pricing`.
 
 ## Routed model rates (per 1M tokens)
 
-Rates come from the single sourced catalog (`src/catalog/models.ts`, price version `2026-12-06-v2`). The live authority is `GET /v1/models` and `/pricing` on this deployment. Where a route (such as Nous Portal) meters ~20% below vendor list price, the vendor list rate is shown as a reference column — with zero markup, that saving is yours. Each row also declares its upstream privacy/ZDR qualification (`qualified`, `provider_default`, `pending`, or `not_qualified`).
+Rates come from the single sourced catalog (`src/catalog/models.ts`, price version `2026-12-23-v3`). The live authority is `GET /v1/models` and `/pricing` on this deployment. Where a route (such as Nous Portal) meters ~20% below vendor list price, the vendor list rate is shown as a reference column — with zero markup, that saving is yours. Each row also declares its upstream privacy/ZDR qualification (`qualified`, `provider_default`, `pending`, or `not_qualified`).
 
 | Model | Route | Tier | Input /1M | Output /1M | Cache read /1M | Vendor list /1M | Context | Source | Checked | ZDR |
 | --- | --- | --- | ---: | ---: | ---: | --- | ---: | --- | --- | --- |

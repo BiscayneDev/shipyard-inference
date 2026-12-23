@@ -25,6 +25,7 @@ export function isCapable(
     return false
   }
 
+  if (caps.includes('text-only') && params.messages.some(m => m.images?.length)) return false
   if (hints?.requireVision && !caps.includes('vision')) return false
 
   if (hints?.minContextWindow && meta.contextWindow < hints.minContextWindow) {
@@ -62,6 +63,10 @@ export type ModelFamily =
   | 'gemini'
   | 'mistral'
   | 'minimax'
+  | 'subquadratic'
+  | 'venice'
+  | 'glm'
+  | 'gemma'
   | 'other'
 
 /**
@@ -71,6 +76,10 @@ export type ModelFamily =
 export function inferModelFamily(modelId: string | undefined | null): ModelFamily {
   const id = (modelId ?? '').trim().toLowerCase()
   if (!id) return 'other'
+  if (id.startsWith('subq-') || id.startsWith('subquadratic/')) return 'subquadratic'
+  if (id.startsWith('venice-uncensored')) return 'venice'
+  if (id.includes('glm-')) return 'glm'
+  if (id.includes('gemma-')) return 'gemma'
   if (id.includes('claude') || id.startsWith('anthropic/')) return 'claude'
   if (
     id.includes('gpt-') ||

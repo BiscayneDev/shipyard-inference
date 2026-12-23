@@ -1,6 +1,6 @@
 # Compare · Shipyard Inference vs OpenRouter vs direct provider
 
-Identical workload for every row: **1,000,000 input tokens + 1,000,000 output tokens** of the same model class. Prices are USD per 1M tokens (catalog price version `2026-12-06-v2`). Sources and date checked are on every row. Unknowns are marked "Not stated" rather than guessed.
+Identical workload for every row: **1,000,000 input tokens + 1,000,000 output tokens** of the same model class. Prices are USD per 1M tokens (catalog price version `2026-12-23-v3`). Sources and date checked are on every row. Unknowns are marked "Not stated" rather than guessed.
 
 ## Token prices
 

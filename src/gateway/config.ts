@@ -371,6 +371,8 @@ function buildModelXShipyard(
     ownedBy === 'anthropic' ||
     ownedBy === 'openai' ||
     ownedBy === 'hopscotch' ||
+    ownedBy === 'venice' ||
+    ownedBy === 'subquadratic' ||
     ownedBy === 'nous' ||
     ownedBy === 'openrouter' ||
     ownedBy === 'ollama'
