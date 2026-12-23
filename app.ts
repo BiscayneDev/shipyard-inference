@@ -51,6 +51,7 @@ import {
   SupabaseDecisionFeedback,
   DIRECT_ANTHROPIC_MODELS,
   DIRECT_OPENAI_MODELS,
+  additionalChatCandidates,
   findCatalogRow,
   Router,
   inferTier,
@@ -227,10 +228,11 @@ function buildCandidates(): { candidates: GatewayConfig['candidates']; baselineM
   if (process.env.OPENROUTER_API_KEY) {
     candidates.push({ id: 'openrouter', provider: createOpenRouterProvider({ apiKey: process.env.OPENROUTER_API_KEY }), models: claudeModels })
   }
+  candidates.push(...additionalChatCandidates(process.env))
   if (candidates.length > 0) {
     const baseline = candidates.some((c) => c.id === 'anthropic')
       ? 'claude-sonnet-4-5'
-      : (candidates[0].models?.[1]?.model ?? candidates[0].models![0].model)
+      : (candidates[0].models?.filter(m => !m.pinOnly)[1]?.model ?? candidates[0].models![0].model)
     return { candidates, baselineModel: baseline }
   }
 
@@ -2113,10 +2115,10 @@ function pricingData(): PricingTableRow[] {
       if (seen.has(key)) continue
       seen.add(key)
       const routeId = (
-        ['anthropic', 'openai', 'hopscotch', 'nous', 'openrouter', 'ollama'].includes(cand.id)
+        ['anthropic', 'openai', 'hopscotch', 'nous', 'openrouter', 'ollama', 'venice', 'subquadratic'].includes(cand.id)
           ? cand.id
           : 'anthropic'
-      ) as 'anthropic' | 'openai' | 'hopscotch' | 'nous' | 'openrouter' | 'ollama'
+      ) as 'anthropic' | 'openai' | 'hopscotch' | 'nous' | 'openrouter' | 'ollama' | 'venice' | 'subquadratic'
       const cat = findCatalogRow(m.model, routeId)
       const defZdr = defaultZdrForRoute(routeId, m.model)
       all.push({

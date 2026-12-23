@@ -328,6 +328,24 @@ const openrouter = createOpenRouterProvider({ apiKey: proces..._KEY })
 // add as a candidate; use OpenRouter model ids like 'google/gemini-2.5-pro'
 ```
 
+### Subquadratic and Venice chat
+
+The hosted gateway registers each configured provider at startup. Use
+`GET /v1/models` to check availability, prices, and `x_shipyard.pin_only`.
+Send the exact ID as `model` in a chat completion.
+
+- `SUBQ_API_KEY` enables `subq-savant-1.4` for text and tools with a 4M-token window.
+  Enable `SUBQ_ENABLE_SAVANT_15=true` only for keys with early access to
+  `subq-savant-1.5`. Select that version explicitly. Snap uses the Decisions API.
+  Recheck [promotional pricing](https://docs.subq.ai/using-the-api/models/)
+  before December 28, 2026 at 08:00 UTC and version any rate changes.
+- `VENICE_API_KEY` enables the Venice chat snapshot. Six general-purpose models
+  can participate in automatic routing. Select other checkpoints explicitly,
+  including `venice-uncensored-1-2` and `venice-uncensored-role-play`.
+  Run `node scripts/sync-venice-chat.mjs` to refresh the snapshot. Review
+  additions, ID conflicts, capabilities and prices before publishing a new
+  catalog version. Encrypted endpoints and variable context pricing are excluded.
+
 ### Video generation (Venice)
 
 Shipyard Inference also handles async video generation through Venice's API.

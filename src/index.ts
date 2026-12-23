@@ -107,3 +107,4 @@ export type {
 } from './operator/types.js'
 
 export { inferModelFamily, type ModelFamily } from './router/capabilities.js'
+export { additionalChatCandidates } from './providers/subq-venice.js'

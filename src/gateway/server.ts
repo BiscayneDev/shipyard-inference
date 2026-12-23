@@ -77,7 +77,7 @@ import {
   RequestRecordRing,
   toLookupResponse,
 } from './requests.js'
-import { CATALOG_PRICE_VERSION } from '../catalog/models.js'
+import { CATALOG_PRICE_VERSION, SOURCED_CLOUD_MODELS } from '../catalog/models.js'
 import { isCapable } from '../router/capabilities.js'
 import { resolveModelMetadata } from '../router/pricing.js'
 import { estimateCostUsd } from '../router/strategy.js'
@@ -139,6 +139,15 @@ function explicitModelHints(
     }
   }
   return undefined
+}
+
+// A disabled preview or unsupported input must not silently become a paid auto request.
+const strictChatIds = new Set(SOURCED_CLOUD_MODELS
+  .filter(row => row.route === 'subquadratic' || row.route === 'venice')
+  .map(row => row.id))
+
+function unavailableChatPin(model: string | undefined, params: LLMChatParams): boolean {
+  return !!model && strictChatIds.has(model.trim().toLowerCase()) && !params.routingHints?.pin
 }
 
 /**
@@ -1483,6 +1492,9 @@ export function createGatewayApp(config: GatewayConfig): Hono {
     }
 
     const params = await buildRoutingParams(config, body, (n) => c.req.header(n), auth.account)
+    if (unavailableChatPin(body.model, params)) {
+      return errorJson(c, 400, 'Requested model is unavailable or incompatible with this request', 'invalid_request_error')
+    }
     const sessionOwner = recordOwner(auth, authHeader)
     const sessionId = resolveSessionId(c.req.header('x-shipyard-session'), body.shipyard)
     const prevSession = await applySessionHints(sessionPinStore, sessionOwner, sessionId, params)
@@ -1826,6 +1838,9 @@ export function createGatewayApp(config: GatewayConfig): Hono {
       return errorJson(c, 400, '`model` must be a string', 'invalid_request_error')
     }
     const params = await buildRoutingParams(config, body, (n) => c.req.header(n), auth.account)
+    if (unavailableChatPin(body.model, params)) {
+      return errorJson(c, 400, 'Requested model is unavailable or incompatible with this request', 'invalid_request_error')
+    }
     const routeSessionOwner = recordOwner(auth, authHeader)
     const routeSessionId = resolveSessionId(c.req.header('x-shipyard-session'), body.shipyard)
     await applySessionHints(sessionPinStore, routeSessionOwner, routeSessionId, params)
@@ -1949,6 +1964,9 @@ export function createGatewayApp(config: GatewayConfig): Hono {
     const keyScope = keyScopeHintsOf(auth.account)
     if (keyScope) params.routingHints = { ...params.routingHints, keyScope }
     const explicitHints = explicitModelHints(config, body.model, params)
+    if (!explicitHints && unavailableChatPin(body.model, params)) {
+      return c.json({ type: 'error' as const, error: { type: 'invalid_request_error', message: 'Requested model is unavailable or incompatible with this request' } }, 400)
+    }
     if (explicitHints) {
       params.routingHints = pinHintsPreservingKeyScope(params.routingHints, explicitHints)
     }

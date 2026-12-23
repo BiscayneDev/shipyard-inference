@@ -1,3 +1,4 @@
+import { VENICE_CHAT, VENICE_CHAT_CHECKED, VENICE_CHAT_URL } from './venice.generated.js'
 /**
  * Single sourced model catalog — the ONLY place per-token cloud prices live.
  *
@@ -32,6 +33,8 @@ export type CatalogRoute =
   | 'anthropic'
   | 'openai'
   | 'hopscotch'
+  | 'subquadratic'
+  | 'venice'
   | 'nous'
   | 'openrouter'
   | 'ollama'
@@ -60,9 +63,14 @@ export const CATALOG_PRICE_VERSION_HISTORY: readonly CatalogPriceVersionEntry[] 
     effectiveDate: '2026-12-06',
     summary: 'Added versioned price catalog governance, per-route ZDR qualification metadata (including not_qualified routes), and claude-sonnet-4-6 active alias.',
   },
+  {
+    version: '2026-12-23-v3',
+    effectiveDate: '2026-12-23',
+    summary: 'Added SubQ Savant and Venice chat rates.',
+  },
 ]
 
-export const CATALOG_PRICE_VERSION = '2026-12-06-v2'
+export const CATALOG_PRICE_VERSION = '2026-12-23-v3'
 
 /** Authoritative sourced row for one (model, route) pair. */
 export interface SourcedModelRow {
@@ -189,6 +197,10 @@ export function defaultZdrForRoute(
       if (modelId?.startsWith('anthropic/')) return { status: 'provider_default', sourceUrl: CLAUDE_PRIVACY_URL }
       if (modelId?.startsWith('google-aistudio/')) return { status: 'provider_default', sourceUrl: GEMINI_PRIVACY_URL }
       return { status: 'provider_default', sourceUrl: OPENAI_PRIVACY_URL }
+    case 'subquadratic':
+      return { status: 'provider_default', sourceUrl: 'https://docs.subq.ai/using-the-api/faq/' }
+    case 'venice':
+      return { status: 'provider_default', sourceUrl: 'https://venice.ai/privacy-policy' }
     case 'nous':
       return { status: 'provider_default', sourceUrl: NOUS_PRIVACY_URL }
     case 'openrouter':
@@ -198,6 +210,38 @@ export function defaultZdrForRoute(
 
 /** Date all hand-curated provider pricing pages were verified. */
 export const CURATED_CATALOG_CHECKED_AT = '2026-11-28'
+
+// Keep automatic selection limited to reviewed general-purpose checkpoints.
+const veniceAuto = new Set([
+  'deepseek-v4-1-flash-1214', 'google-gemma-4-31b-it', 'z-ai-glm-5-3-flash',
+  'deepseek-v4-pro-0813', 'z-ai-glm-5-3', 'kimi-k3-1-pro',
+])
+
+const veniceRows = VENICE_CHAT.map<SourcedModelRow>(
+  ([id, input, output, read, write, contextWindow, capabilities]) => {
+    const uncensored = capabilities.includes('uncensored')
+    return {
+      id, canonicalModel: `venice:${id}`, aliases: [], route: 'venice',
+      inputCostPerMTok: input, outputCostPerMTok: output, cacheReadCostPerMTok: read,
+      ...(write !== null ? { cacheWriteCostPerMTok: write } : {}),
+      capabilities: capabilities.includes('vision') ? capabilities : [...capabilities, 'text-only'],
+      contextWindow, uncensored, pinOnly: uncensored || !veniceAuto.has(id),
+      tools: capabilities.includes('tools'), reasoning: capabilities.includes('reasoning'),
+      tier: output <= 1 ? 'economy' : output < 5 ? 'standard' : 'frontier',
+      source_url: VENICE_CHAT_URL, checked_at: VENICE_CHAT_CHECKED,
+    }
+  },
+).sort((a, b) => Number(a.pinOnly) - Number(b.pinOnly))
+
+// Published text rates during the promotion ending Dec 27, 2026 at 23:59 PST.
+// Image inputs have separate rates, so do not advertise vision.
+const savantRows = ['subq-savant-1.4', 'subq-savant-1.5'].map<SourcedModelRow>(id => ({
+  id, canonicalModel: id, aliases: [], route: 'subquadratic',
+  inputCostPerMTok: 0.05, outputCostPerMTok: 0.25, cacheReadCostPerMTok: 0.005,
+  contextWindow: 4_000_000, tier: 'standard', tools: true, reasoning: true,
+  capabilities: ['tools', 'reasoning', 'json', 'text-only'], pinOnly: id === 'subq-savant-1.5',
+  source_url: 'https://docs.subq.ai/using-the-api/models/', checked_at: '2026-12-23',
+}))
 
 export const SOURCED_CLOUD_MODELS: readonly SourcedModelRow[] = [
   // ── Direct Anthropic route (`app.ts` + SDK) ────────────────────────────────
@@ -568,6 +612,8 @@ export const SOURCED_CLOUD_MODELS: readonly SourcedModelRow[] = [
     source_url: OPENROUTER_MODELS_URL,
     checked_at: CURATED_CATALOG_CHECKED_AT,
   },
+  ...veniceRows,
+  ...savantRows,
 ]
 
 /** Convert a sourced catalog row to the router's `ModelMetadata` shape. */
@@ -672,7 +718,7 @@ export const PUBLISHED_PRICING_ROWS: readonly SourcedModelRow[] = SOURCED_CLOUD_
   (r) =>
     (r.route === 'anthropic' && ['claude-haiku-4-5', 'claude-sonnet-4-5'].includes(r.id)) ||
     (r.route === 'openai' && ['gpt-4o-mini', 'gpt-4.1-mini', 'gpt-4.1'].includes(r.id)) ||
-    r.route === 'hopscotch' ||
+    r.route === 'hopscotch' || r.route === 'venice' || r.route === 'subquadratic' ||
     (r.route === 'nous' && ['openai/gpt-4.1', 'anthropic/claude-sonnet-4.5'].includes(r.id)),
 )
 
